@@ -11,8 +11,22 @@ module.exports = {
   // --- LLM settings ---
   llmBaseUrl: process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1",
   llmModel: process.env.LLM_MODEL || "openai/gpt-oss-120b",
+  // Fallback chain — agar pehla model khaali reply de ya fail ho to agla try
+  // (Groq par ye teen production models free tier pe available hain)
+  llmModelChain: (process.env.LLM_MODEL_CHAIN ||
+    "openai/gpt-oss-120b,llama-3.3-70b-versatile,openai/gpt-oss-20b")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean),
   llmVisionModel: process.env.LLM_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct",
-  maxTokens: Number(process.env.LLM_MAX_TOKENS) || 600,
+  // ⚠️ gpt-oss-120b ek REASONING model hai — ye answer se pehle "sochta" hai
+  // aur wo thinking tokens isi budget mein se kharch hote hain. 600 bahut kam
+  // tha → content khaali + finish_reason:"length" → bot "kuch gadbad" bolta tha.
+  maxTokens: Number(process.env.LLM_MAX_TOKENS) || 2500,
+
+  // Reasoning effort: "low" = kam socho, answer jaldi (chat bot ke liye best)
+  // Groq par gpt-oss models isko support karte hain: low | medium | high
+  reasoningEffort: process.env.LLM_REASONING_EFFORT || "low",
 
   // --- Features (sab free) ---
   voiceEnabled: (process.env.VOICE_ENABLED || "true") === "true",

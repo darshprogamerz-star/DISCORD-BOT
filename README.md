@@ -248,6 +248,9 @@ Health: `http://localhost:3000/healthz`
 | Bot thodi der baad offline | UptimeRobot setup karo (upar) |
 | Levels/hearts reset ho gaye | Render ka disk ephemeral hai — `DATA_DIR` + remote backup dekho |
 | `LLM 429` | Groq free limit — thodi der baad, ya `LLM_MODEL` badlo |
+| **Chat nahi karti, "kuch gadbad ho gayi" bolti hai** | **Reasoning budget khatam.** `gpt-oss-120b` reasoning model hai — thinking tokens `max_tokens` mein se kharch hote hain. `LLM_MAX_TOKENS` ko `2500`+ karo aur `LLM_REASONING_EFFORT=low` rakho. `/debug` command se check karo |
+| Commands chalte hain par chat nahi | `/debug` chalao — LLM test line dekho. `KHAALI reply` likha ho to `LLM_MAX_TOKENS` badhao |
+| Purana data load karte hi crash | Ab fix hai — bot automatically purane user records repair karta hai |
 
 ---
 

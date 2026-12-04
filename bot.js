@@ -271,16 +271,103 @@ async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = 
     ...getHistory(channelId, userId),
     { role: "user", content: userText },
   ];
-  const completion = await llm.chat.completions.create({
-    model: config.llmModel,
-    messages,
-    max_tokens: config.maxTokens,
-    temperature: 0.95,
-  });
-  const raw =
-    completion.choices?.[0]?.message?.content?.trim() ||
-    "Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!";
-  return raw;
+  // Model chain — agar pehla khaali/fail ho to agla
+  const models = [config.llmModel, ...config.llmModelChain.filter((m) => m !== config.llmModel)];
+  let lastErr = null;
+  let emptyReply = false;
+  let lastFinish = null;
+
+  for (const model of models) {
+    // Reasoning models (gpt-oss-*) ke liye reasoning_effort bhejo.
+    // Baaki models (llama etc.) isko reject karte hain → sirf jab zaroori ho.
+    const isReasoningModel = /gpt-oss|qwen3|deepseek-r1|o1|o3/i.test(model);
+    const params = {
+      model,
+      messages,
+      max_completion_tokens: config.maxTokens, // reasoning models ke liye sahi field
+      temperature: 0.95,
+    };
+    if (isReasoningModel && config.reasoningEffort) {
+      params.reasoning_effort = config.reasoningEffort;
+    }
+
+    try {
+      let completion;
+      try {
+        completion = await llm.chat.completions.create(params);
+      } catch (e) {
+        // agar max_completion_tokens/reasoning_effort support nahi → purane
+        // params ke saath dobara try (compatibility)
+        const st = e?.status || e?.response?.status;
+        if (st === 400) {
+          console.warn(`⚠️ ${model}: param reject (400), legacy params se retry`);
+          completion = await llm.chat.completions.create({
+            model,
+            messages,
+            max_tokens: config.maxTokens,
+            temperature: 0.95,
+          });
+        } else {
+          throw e;
+        }
+      }
+
+      const choice = completion.choices?.[0];
+      let content = choice?.message?.content?.trim() || "";
+      const finish = choice?.finish_reason;
+      lastFinish = finish;
+      const reasoningTokens = completion.usage?.completion_tokens_details?.reasoning_tokens || 0;
+      const totalTokens = completion.usage?.completion_tokens || 0;
+
+      // Kuch models thinking ko <think>...</think> tags mein daalte hain
+      if (/<think\b/i.test(content)) {
+        content = content.replace(/<think[\s\S]*?<\/think>/gi, "").trim();
+      }
+
+      if (!content) {
+        emptyReply = true;
+        console.warn(
+          `⚠️ ${model}: KHAALI reply | finish=${finish} | ` +
+          `reasoning_tokens=${reasoningTokens}/${totalTokens} | ` +
+          `budget=${config.maxTokens}` +
+          (finish === "length"
+            ? " ← budget reasoning mein khatam! maxTokens badhao ya reasoningEffort=low karo"
+            : "")
+        );
+        continue;
+      }
+
+      if (reasoningTokens > config.maxTokens * 0.8) {
+        console.warn(
+          `⚠️ ${model}: reasoning near budget (${reasoningTokens}/${config.maxTokens}) — ` +
+          `agla reply khaali aa sakta hai`
+        );
+      }
+
+      console.log(`✅ ${model} → ${content.length} chars | reasoning=${reasoningTokens}tok | finish=${finish}`);
+      return content;
+    } catch (e) {
+      lastErr = e;
+      const st = e?.status || e?.response?.status;
+      // 401/403 = key problem, chain se fayda nahi
+      if (st === 401 || st === 403) throw e;
+      console.warn(`⚠️ ${model} fail (${st || e?.message}) — next model try`);
+    }
+  }
+
+  // Sab fail — ab throw karo taaki caller proper message de sake
+  if (emptyReply && !lastErr) {
+    const err = new Error("Saare models ne khaali reply diya");
+    err.status = 502;
+    err.error = {
+      message:
+        `Har model ne empty content diya (finish=${lastFinish}). ` +
+        `Reasoning model ka budget khatam ho gaya. ` +
+        `Fix: LLM_MAX_TOKENS badhao (abhi ${config.maxTokens}) ya LLM_REASONING_EFFORT=low rakho.`,
+    };
+    throw err;
+  }
+  throw lastErr || new Error("LLM se reply nahi mila");
 }
 
 // Vision: image URL → description
@@ -794,6 +881,7 @@ const commandBuilders = [
     .setDescription("Voice replies on/off 🎤")
     .addBooleanOption((o) => o.setName("enabled").setDescription("On ya off?").setRequired(true)),
   new SlashCommandBuilder().setName("webhooktest").setDescription("(debug) health check ping"),
+  new SlashCommandBuilder().setName("debug").setDescription("Bot ki health check karo 🔍"),
 
   // --- naye SFW image/gif commands (masti ke liye) ---
   new SlashCommandBuilder()
@@ -995,14 +1083,52 @@ async function handleUserMessage(message, { isDM, isMention }) {
     return message.reply("Aaram se jaan 😾 ek-ek karke bhejo, main sabka jawab dungi! (thoda wait karo)");
   }
 
-  // ---------- LLM ----------
-  let raw;
-  try {
-    raw = await chatWithLLM({ channelId, userId, user, userText, isNsfw, extra });
-  } catch (e) {
-    clearInterval(typingTimer);
-    console.error("LLM error:", e?.message);
-    return message.reply("Uff~ 😳 dimaag ghum gaya, dobara bolo na?");
+  // ---------- LLM (retry ke saath) ----------
+  let raw = null;
+  let llmErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      raw = await chatWithLLM({ channelId, userId, user, userText, isNsfw, extra });
+      break;
+    } catch (e) {
+      llmErr = e;
+      const status = e?.status || e?.response?.status;
+      const detail = e?.error?.message || e?.message || String(e);
+      console.error(`❌ LLM attempt ${attempt} fail | status=${status} | ${detail}`);
+
+      // 401/403 = key galat — retry se fayda nahi
+      if (status === 401 || status === 403) break;
+      // 429 = rate limit — thoda wait karke retry
+      if (status === 429 && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      // network/5xx — retry
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+    }
+  }
+  clearInterval(typingTimer);
+
+  if (!raw) {
+    const status = llmErr?.status || llmErr?.response?.status;
+    let hint;
+    if (status === 401 || status === 403) {
+      hint = "🔑 **API key galat hai jaan.**\nRender → Environment → `LLM_API_KEY` check karo.\nNaya free key: https://console.groq.com/keys";
+    } else if (status === 429) {
+      hint = "⏳ **Rate limit lag gayi jaan.**\nGroq free tier ki limit hai — 1 minute ruk ke dobara bolo, ya `LLM_MODEL` badlo.";
+    } else if (status === 404) {
+      hint = "🤖 **Model nahi mila.**\n`LLM_MODEL` galat hai — Groq par `openai/gpt-oss-120b` ya `llama-3.3-70b-versatile` use karo.";
+    } else if (status === 413) {
+      hint = "📏 **Message bohot lamba hai jaan.** Chhota karke bhejo.";
+    } else if (llmErr?.code === "ECONNREFUSED" || llmErr?.code === "ENOTFOUND") {
+      hint = "🌐 **LLM server se connect nahi ho paya.**\n`LLM_BASE_URL` check karo (default: `https://api.groq.com/openai/v1`).";
+    } else {
+      hint = `😳 **Kuch gadbad ho gayi.**\nError: \`${(llmErr?.error?.message || llmErr?.message || "unknown").slice(0, 180)}\`\nRender logs check karo.`;
+    }
+    return message.reply(`Uff~ 🥺 ${hint}`);
   }
 
   // ---------- parse reply ----------
@@ -1270,13 +1396,84 @@ async function handleCommand(interaction) {
   if (cmd === "webhooktest") {
     return interaction.reply({ content: `✅ Bot online. Ping: ${client.ws.ping}ms`, ephemeral: true });
   }
+  if (cmd === "debug") {
+    await interaction.deferReply({ ephemeral: true });
+    const lines = [];
+    // 1) env vars
+    lines.push(`**DISCORD_TOKEN:** ${config.discordToken ? "✅ set" : "❌ missing"}`);
+    lines.push(`**LLM_API_KEY:** ${config.llmApiKey ? `✅ set (${config.llmApiKey.slice(0, 6)}...${config.llmApiKey.slice(-4)})` : "❌ missing"}`);
+    lines.push(`**LLM_BASE_URL:** \`${config.llmBaseUrl}\``);
+    lines.push(`**LLM_MODEL:** \`${config.llmModel}\``);
+    // 2) actual LLM ping
+    let llmStatus = "❌ fail";
+    let llmDetail = "";
+    const t0 = Date.now();
+    try {
+      const test = await llm.chat.completions.create({
+        model: config.llmModel,
+        max_completion_tokens: 200,
+        reasoning_effort: config.reasoningEffort,
+        messages: [{ role: "user", content: "Say hi in 3 words" }],
+      });
+      const c = test.choices?.[0];
+      const txt = (c?.message?.content || "").trim();
+      const rt = test.usage?.completion_tokens_details?.reasoning_tokens || 0;
+      const ct = test.usage?.completion_tokens || 0;
+      if (!txt) {
+        llmStatus = `⚠️ KHAALI reply (finish=${c?.finish_reason})`;
+        llmDetail =
+          `reasoning_tokens=${rt}/${ct} (budget ${config.maxTokens}). ` +
+          `Reasoning model ka budget khatam. Fix: LLM_MAX_TOKENS badhao ya LLM_REASONING_EFFORT=low.`;
+      } else {
+        llmStatus = `✅ working (${Date.now() - t0}ms)`;
+        llmDetail = `"${txt.slice(0, 40)}" | reasoning=${rt}tok`;
+      }
+    } catch (e) {
+      const status = e?.status || e?.response?.status;
+      llmStatus = `❌ fail ${status ? `(HTTP ${status})` : ""}`;
+      llmDetail = (e?.error?.message || e?.message || "unknown").slice(0, 150);
+    }
+    lines.push(`**LLM test:** ${llmStatus}`);
+    if (llmDetail) lines.push(`> ${llmDetail}`);
+    lines.push(`**max tokens:** ${config.maxTokens} | **reasoning:** ${config.reasoningEffort}`);
+    lines.push(`**model chain:** ${[config.llmModel, ...config.llmModelChain.filter(m=>m!==config.llmModel)].join(" → ")}`);
+    // 3) storage
+    const d = store.get();
+    lines.push(`**Users saved:** ${Object.keys(d.users || {}).length}`);
+    lines.push(`**Your profile:** level ${user.level}, facts ${(user.facts || []).length}, stats ok ${!!user.stats}`);
+    lines.push(`**Uptime:** ${Math.floor(process.uptime() / 60)} min`);
+
+    return interaction.editReply({
+      embeds: [new EmbedBuilder()
+        .setColor(llmStatus.startsWith("✅") ? 0x00ff88 : 0xff4444)
+        .setTitle("🔍 Mechan Debug")
+        .setDescription(lines.join("\n"))
+        .setFooter({ text: "Agar LLM test fail hai to Render logs + API key check karo" })],
+    });
+  }
 
   // ---------- chat ----------
   if (cmd === "chat") {
     await interaction.deferReply();
     const userText = interaction.options.getString("message");
     await interaction.channel?.sendTyping?.().catch(() => {});
-    const raw = await chatWithLLM({ channelId, userId: user.id, user, userText, isNsfw });
+    let raw;
+    try {
+      raw = await chatWithLLM({ channelId, userId: user.id, user, userText, isNsfw });
+    } catch (e) {
+      const status = e?.status || e?.response?.status;
+      const detail = e?.error?.message || e?.message || "unknown";
+      console.error("LLM error (/chat):", status, detail);
+      const hint =
+        status === 401 || status === 403
+          ? "🔑 API key galat hai — Render → Environment → `LLM_API_KEY` check karo. Naya key: https://console.groq.com/keys"
+          : status === 429
+          ? "⏳ Rate limit — 1 minute baad try karo, ya `LLM_MODEL` badlo."
+          : status === 404
+          ? "🤖 Model nahi mila — `LLM_MODEL` check karo (`openai/gpt-oss-120b`)"
+          : `😳 Error: \`${String(detail).slice(0, 180)}\``;
+      return interaction.editReply(`Uff~ 🥺 ${hint}`);
+    }
     const { text, files } = await buildReply(raw, {
       isNsfw,
       channelId,
