@@ -1,8 +1,9 @@
 // ============================================================
-//  Mechan 💕 — Bot (Chat + GIFs + waifu.im v5 + nekos.moe + hmtai fallback)
-//  COMPLETE VERSION — sab features intact, koi line miss nahi
-//  hmtai DEAD (ENOTFOUND) → nekos.moe primary, hmtai optional fallback
-//  FIXED: category mismatch, GIF cooldown, crash-proof boot, 650+ lines
+//  Mechan 💕 — Discord Bot (FULL EDITION, sab free)
+//  Chat + Vision + Voice + Games + Hearts/Levels + Mood
+//  + Reminders + Diary + Date Night + Proactive messages
+//  Image sources: waifu.im / nekos.best / nekos.moe / waifu.pics
+//  TTS: Google (free, no key) | STT: Groq Whisper (free tier)
 // ============================================================
 
 const {
@@ -12,410 +13,259 @@ const {
   REST,
   Routes,
   SlashCommandBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  ActivityType,
 } = require("discord.js");
 const http = require("http");
+const fs = require("fs");
+const os = require("os");
 const OpenAI = require("openai");
-const HMtai = require("hmtai");
 const config = require("./config");
+const store = require("./lib/store");
+const P = require("./lib/personality");
+const M = require("./lib/media");
+const V = require("./lib/voice");
+const G = require("./lib/games");
 
 // ============================================================
-//  CRASH-PROOF — Render par bot ko zinda rakhne ke liye
-//  (ek random error aaye to process exit na ho)
+//  CRASH GUARDS
 // ============================================================
-
-process.on("unhandledRejection", (err) => {
-  console.error("⚠️ unhandledRejection:", err?.message || err);
-});
-process.on("uncaughtException", (err) => {
-  console.error("⚠️ uncaughtException:", err?.message || err);
-});
+process.on("unhandledRejection", (e) => console.error("⚠️ unhandledRejection:", e?.message || e));
+process.on("uncaughtException", (e) => console.error("⚠️ uncaughtException:", e?.message || e));
 
 // ============================================================
-//  hmtai v3 — optional fallback (agar kabhi chalu ho jaye)
-//  Crash-proof: agar hmtai fail ho to bot nahi girega
+//  LLM
 // ============================================================
-
-let hmtai = null;
-let hmtaiNsfw = {};
-
-try {
-  hmtai = typeof HMtai === "function" ? new HMtai() : HMtai;
-  hmtaiNsfw = hmtai?.nsfw || {};
-  console.log(
-    "hmtai NSFW categories available:",
-    Object.keys(hmtaiNsfw).join(", ")
-  );
-} catch (e) {
-  console.error("hmtai init fail (expected — dead API):", e?.message);
-  hmtai = null;
-  hmtaiNsfw = {};
-}
+const llm = new OpenAI({ apiKey: config.llmApiKey, baseURL: config.llmBaseUrl });
 
 // ============================================================
-//  LLM client (Groq/OpenAI compatible)
+//  DISCORD CLIENT
 // ============================================================
-
-const llm = new OpenAI({
-  apiKey: config.llmApiKey,
-  baseURL: config.llmBaseUrl,
-});
-
-// ============================================================
-//  Discord client
-// ============================================================
-
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.GuildMessageReactions,
   ],
-  partials: [Partials.Channel],
+  partials: [Partials.Channel, Partials.Message],
 });
 
 // ============================================================
-//  Memory (per channel) — conversation history
+//  HEALTH SERVER (Render)
 // ============================================================
-
-const memory = new Map(); // channelId -> [{role, content}]
-const MAX_MEMORY = 20;
-
-function getHistory(channelId) {
-  if (!memory.has(channelId)) memory.set(channelId, []);
-  return memory.get(channelId);
+let botReady = false;
+function startHealthServer() {
+  const port = Number(process.env.PORT) || 3000;
+  const server = http.createServer((req, res) => {
+    const status = JSON.stringify({
+      status: botReady ? "ok" : "starting",
+      bot: client.user ? client.user.tag : "connecting",
+      uptimeSec: Math.round(process.uptime()),
+      guilds: client.guilds?.cache?.size || 0,
+    });
+    if (req.url === "/healthz" || req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(status);
+    }
+    if (req.url === "/ready") {
+      res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
+      return res.end(status);
+    }
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("Mechan is alive 💕");
+  });
+  server.listen(port, "0.0.0.0", () => console.log(`🌐 Health server — port ${port}`));
+  return server;
 }
 
-function pushHistory(channelId, role, content) {
-  const hist = getHistory(channelId);
-  hist.push({ role, content });
-  while (hist.length > MAX_MEMORY) hist.shift();
-}
+// ============================================================
+//  RUNTIME STATE
+// ============================================================
+const rateBuckets = new Map(); // userId -> [timestamps]
+const gifCooldown = new Map(); // channelId -> ts
+const sessions = new Map(); // channelId -> { type, scene, until }
+const studyTimers = new Map();
+const pending = new Map(); // customId -> session data (buttons)
+
+const CUTE_REACTIONS = ["💕", "🌸", "💖", "😳", "✨", "🥺", "😤", "💞", "🫶", "😽"];
 
 // ============================================================
-//  GIF cooldown — sirf AUTO-GIFs par (user explicit = bypass)
+//  UTILITIES
 // ============================================================
-
-const GIF_COOLDOWN_MS = 3 * 60 * 1000; // 3 minute
-const lastAutoGif = new Map(); // channelId -> timestamp
-
-// ============================================================
-//  18+ channel check (selected channel + DM)
-// ============================================================
-
 function isAdultAllowed(channel) {
   if (!channel) return false;
-  if (channel.isDMBased?.()) return true; // DM mein hamesha 18+ allowed
+  if (channel.isDMBased?.()) return true;
   if (config.nsfwChannelNames.includes((channel.name || "").toLowerCase())) return true;
   if (config.nsfwChannelIds.includes(channel.id)) return true;
   return false;
 }
 
-// ============================================================
-//  DEDUPE — repeat pics/GIFs rokne ke liye
-// ============================================================
-
-const recentUrls = new Set();
-const MAX_RECENT = 100;
-
-function rememberUrl(url) {
-  recentUrls.add(url);
-  if (recentUrls.size > MAX_RECENT) {
-    // FIFO: sabse purani URL hatao
-    const first = recentUrls.values().next().value;
-    recentUrls.delete(first);
+function splitMessage(text, max = config.maxMessageLength) {
+  if (!text) return [];
+  const out = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf("\n", max);
+    if (cut < max * 0.5) cut = rest.lastIndexOf(" ", max);
+    if (cut < max * 0.5) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
   }
+  if (rest) out.push(rest);
+  return out;
 }
 
-async function dedupe(fn, tries = 5) {
-  for (let i = 0; i < tries; i++) {
-    const url = await fn();
-    if (!url) return null;
-    if (!recentUrls.has(url)) {
-      rememberUrl(url);
-      return url;
+async function sendText(channel, text, files = []) {
+  const parts = splitMessage(text);
+  if (!parts.length && !files.length) return;
+  const first = parts.shift() || "";
+  const sent = await channel.send({
+    content: first || undefined,
+    files: files.length ? files : undefined,
+  });
+  for (const p of parts) await channel.send(p);
+  return sent;
+}
+
+function historyKey(channelId, userId) {
+  return `${channelId}:${userId}`;
+}
+
+function getHistory(channelId, userId) {
+  const data = store.get();
+  const key = historyKey(channelId, userId);
+  if (!data.channels[key]) data.channels[key] = [];
+  return data.channels[key];
+}
+
+function pushHistory(channelId, userId, role, content) {
+  const hist = getHistory(channelId, userId);
+  hist.push({ role, content });
+  while (hist.length > 20) hist.shift();
+  store.save();
+}
+
+function rateOk(userId) {
+  const now = Date.now();
+  const arr = (rateBuckets.get(userId) || []).filter((t) => now - t < 60000);
+  if (arr.length >= config.maxRepliesPerMinute) {
+    rateBuckets.set(userId, arr);
+    return false;
+  }
+  arr.push(now);
+  rateBuckets.set(userId, arr);
+  return true;
+}
+
+// ============================================================
+//  LLM CHAT
+// ============================================================
+function cleanTags(text) {
+  return text
+    .replace(/\[IMG:[^\]]+\]/gi, "")
+    .replace(/\[GIF:[^\]]+\]/gi, "")
+    .replace(/\[REMEMBER:[^\]]+\]/gi, "")
+    .trim();
+}
+
+function extractRemember(text, user) {
+  const matches = [...text.matchAll(/\[REMEMBER:\s*([^\]]+)\]/gi)];
+  for (const m of matches) {
+    const fact = m[1].trim().slice(0, 200);
+    if (fact && !user.facts.includes(fact)) {
+      user.facts.push(fact);
+      if (user.facts.length > 25) user.facts.shift();
     }
   }
-  // Pool chhota hai — last wala bhej do warna null
-  const url = await fn();
-  if (url) rememberUrl(url);
-  return url;
+  if (matches.length) store.save();
+  return cleanTags(text);
 }
 
-// ============================================================
-//  IMAGE SOURCES — PRIMARY: nekos.moe, FALLBACK: waifu.im, hmtai
-// ============================================================
+async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = "" }) {
+  const sys = P.buildSystemPrompt({
+    isNsfw,
+    user,
+    facts: user?.facts || [],
+    extra,
+  });
+  const messages = [
+    { role: "system", content: sys },
+    ...getHistory(channelId, userId),
+    { role: "user", content: userText },
+  ];
+  const completion = await llm.chat.completions.create({
+    model: config.llmModel,
+    messages,
+    max_tokens: config.maxTokens,
+    temperature: 0.95,
+  });
+  const raw =
+    completion.choices?.[0]?.message?.content?.trim() ||
+    "Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!";
+  return raw;
+}
 
-// ---------------- waifu.im (v5 API) ----------------
-// SFW/NSFW pics + animated GIFs
-
-async function fetchWaifu(nsfw = false, wantGif = false) {
+// Vision: image URL → description
+async function describeImage(url) {
   try {
-    const params = new URLSearchParams({
-      IsNsfw: nsfw ? "True" : "False",
-      IsAnimated: wantGif ? "True" : "False",
-      PageSize: "30",
-    });
-    const res = await fetch(`https://api.waifu.im/images?${params}`, {
-      headers: { "Accept-Version": "v5" },
-    });
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const all = (data.items || []).map((i) => i.url).filter(Boolean);
-    if (!all.length) {
-      console.warn("waifu.im: is query mein images nahi mili");
-      return null;
-    }
-    const fresh = all.filter((u) => !recentUrls.has(u));
-    const pool = fresh.length ? fresh : all;
-    const url = pool[Math.floor(Math.random() * pool.length)];
-    rememberUrl(url);
-    return url;
-  } catch (err) {
-    console.error("waifu.im error:", err?.message || err);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 8 * 1024 * 1024) throw new Error("file too big");
+    const type = res.headers.get("content-type") || "image/jpeg";
+    const b64 = buf.toString("base64");
+    const completion = await llm.chat.completions.create({
+      model: config.llmVisionModel,
+      max_tokens: 200,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Ye image kya hai? 2-3 line mein simple Hindi/Hinglish mein batao, emoji ke saath." },
+            { type: "image_url", image_url: { url: `data:${type};base64,${b64}` } },
+          ],
+        },
+      ],
+    });
+    return completion.choices?.[0]?.message?.content?.trim() || null;
+  } catch (e) {
+    console.error("vision:", e?.message);
     return null;
   }
 }
 
-// ---------------- nekos.life — SFW GIFs ----------------
-// Tenor dead hai, ye SFW GIFs ke liye
-
-async function fetchNekosLifeGif() {
-  return dedupe(async () => {
-    try {
-      const res = await fetch("https://nekos.life/api/v2/img/ngif");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      return data.url || null;
-    } catch (err) {
-      console.error("nekos.life gif error:", err?.message || err);
-      return null;
-    }
-  }, 3);
-}
-
-// ---------------- nekos.moe — PRIMARY NSFW source ----------------
-// hmtai dead hai, isliye ye ab main NSFW source hai
-
-// Random NSFW (booru fallback)
-async function fetchNekosMoe() {
-  return dedupe(async () => {
-    try {
-      const res = await fetch("https://nekos.moe/api/v1/random/image?nsfw=true&count=1");
-      const data = await res.json();
-      const img = data.images?.[0];
-      return img ? `https://nekos.moe/image/${img.id}.jpg` : null;
-    } catch (err) {
-      console.error("nekos.moe random error:", err?.message || err);
-      return null;
-    }
-  }, 3);
-}
-
-// TAGGED search — specific category ke liye (YE HI ASLI FIX HAI)
-async function fetchNekosMoeTagged(tagList) {
-  const tags = Array.isArray(tagList) ? tagList : [tagList];
-  for (const tag of tags) {
-    const url = await dedupe(async () => {
-      try {
-        const res = await fetch("https://nekos.moe/api/v1/random/image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ nsfw: true, tags: [tag] }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const img = data.images?.[0];
-        if (!img) return null;
-        console.log(`nekos.moe tagged "${tag}" se image mili ✅`);
-        return `https://nekos.moe/image/${img.id}.jpg`;
-      } catch (err) {
-        console.error(`nekos.moe tagged "${tag}" error:`, err?.message || err);
-        return null;
-      }
-    }, 3);
-    if (url) return url;
-  }
-  return null;
-}
-
-// ---------------- hmtai — OPTIONAL FALLBACK ----------------
-// Agar hmtai chalu ho jaye to use ho, warna silently skip
-
-const HMTAI_ALIASES = {
-  boobs: ["boobs", "boob", "tits", "breasts", "oppai", "big_boobs"],
-  anal: ["anal", "ass", "anus"],
-  pussy: ["pussy", "cunt", "vagina"],
-  blowjob: ["blowjob", "bj", "oral", "fellatio"],
-  cum: ["cum", "cumshot", "semen"],
-  masturbation: ["masturbation", "solo", "fingering"],
-  hentai: ["hentai", "sex", "nsfw"],
-  ero: ["ero", "erotic", "sexy"],
-  ahegao: ["ahegao", "ecchi"],
-  yuri: ["yuri", "lesbian"],
-  nsfwNeko: ["nsfwNeko", "nsfw_neko", "lewdneko", "lewd", "lewdNeko"],
-};
-
-const BOORU_TAGS = {
-  boobs: ["boobs", "breasts", "large_breasts", "nipples", "nude"],
-  anal: ["anal", "anus", "ass", "nude"],
-  pussy: ["pussy", "vagina", "nude"],
-  blowjob: ["blowjob", "oral", "fellatio", "nude"],
-  cum: ["cum", "cumshot", "nude"],
-  masturbation: ["masturbation", "solo", "nude"],
-  hentai: ["hentai", "sex", "nude"],
-  ero: ["sexy", "swimsuit", "cleavage", "ero"],
-  ahegao: ["ahegao", "nude"],
-  yuri: ["yuri", "nude"],
-  nsfwNeko: ["animal_ears", "neko", "nude"],
-  gif: ["animated", "gif"],
-  nsfw_pic: ["nude", "hentai"],
-  booru: ["nude", "hentai"],
-  hentai_gif: ["animated", "gif", "nude"],
-};
-
-function getHmtaiCategoryFn(category) {
-  if (!hmtai || !hmtaiNsfw) return null;
-  const candidates = HMTAI_ALIASES[category] || [category];
-  const keys = Object.keys(hmtaiNsfw);
-  for (const cand of candidates) {
-    // Pehle exact match, phir substring match
-    let match = keys.find((k) => k.toLowerCase() === cand.toLowerCase());
-    if (!match) {
-      match = keys.find((k) => k.toLowerCase().includes(cand.toLowerCase()));
-    }
-    if (match && typeof hmtaiNsfw[match] === "function") {
-      return hmtaiNsfw[match];
-    }
-  }
-  return null;
-}
-
-// hmtai fetcher — dead API ko gracefully handle karega
-async function fetchHmtaiImage(category, wantGif) {
-  if (!hmtai || !hmtaiNsfw) return null; // hmtai dead hai, skip silently
-
-  // GIF
-  if (wantGif) {
-    try {
-      if (typeof hmtaiNsfw.gif === "function") {
-        return await hmtaiNsfw.gif();
-      }
-    } catch (err) {
-      console.error("hmtai gif error:", err?.message);
-    }
-    return null;
-  }
-
-  // Specific category
-  if (category) {
-    const fn = getHmtaiCategoryFn(category);
-    if (fn) {
-      try {
-        return await fn();
-      } catch (err) {
-        console.error(`hmtai "${category}" error:`, err?.message);
-      }
-    }
-  }
-
-  // Generic hentai fallback
-  const hentaiFn = getHmtaiCategoryFn("hentai");
-  if (hentaiFn) {
-    try {
-      return await hentaiFn();
-    } catch (err) {
-      console.error("hmtai hentai error:", err?.message);
-    }
-  }
-  return null;
-}
-
 // ============================================================
-//  MAIN NSFW FETCHER — Layered fallback system
+//  IMAGES / GIFs
 // ============================================================
-
-async function fetchNsfwImage(category, wantGif) {
-  // ---- GIF ----
-  if (wantGif) {
-    // Layer 1: waifu.im animated NSFW
-    let gif = await fetchWaifu(true, true);
-    if (gif) return gif;
-
-    // Layer 2: nekos.moe tagged animated
-    gif = await fetchNekosMoeTagged(["animated", "gif"]);
-    if (gif) return gif;
-
-    // Layer 3: hmtai (optional, dead mostly)
-    gif = await fetchHmtaiImage(null, true);
-    if (gif) return gif;
-
-    console.error("NSFW GIF: saare sources fail");
-    return null;
-  }
-
-  // ---- Specific category (boobs, anal, etc.) ----
-  if (category) {
-    // Layer 1: nekos.moe TAGGED search (PRIMARY)
-    const tags = BOORU_TAGS[category] || BOORU_TAGS[category.toLowerCase()] || [category];
-    const tagged = await fetchNekosMoeTagged(tags);
-    if (tagged) return tagged;
-
-    // Layer 2: hmtai (optional fallback)
-    const hmtaiUrl = await fetchHmtaiImage(category, false);
-    if (hmtaiUrl) return hmtaiUrl;
-
-    console.warn(`category "${category}" nekos.moe + hmtai dono mein nahi mili`);
-  }
-
-  // ---- Generic fallback ----
-  // Layer 1: nekos.moe random
-  let url = await fetchNekosMoe();
-  if (url) return url;
-
-  // Layer 2: hmtai generic hentai
-  url = await fetchHmtaiImage("hentai", false);
-  if (url) return url;
-
-  console.error("NSFW fallback: saare sources fail");
-  return null;
-}
-
-// ============================================================
-//  [IMG:...] / [GIF:...] TAG PARSERS
-// ============================================================
-
-async function extractImages(replyText, isNsfwChannel) {
+async function extractImages(replyText, isNsfw) {
   const files = [];
   const tagRegex = /\[IMG:([a-zA-Z_]+)\]/g;
   const tags = [...replyText.matchAll(tagRegex)];
-  const text = replyText.replace(tagRegex, "").trim();
+  let text = replyText.replace(tagRegex, "").trim();
 
-  for (const [, rawCat] of tags.slice(0, 2)) {
-    // ⚠️ FIX: lowercase NAHI karte — hmtai keys case-sensitive hain (nsfwNeko)
-    const cat = rawCat;
+  for (const [, cat] of tags.slice(0, 2)) {
     let url = null;
-
-    if (!isNsfwChannel && cat !== "cute") {
-      // SFW channel mein 18+ tag block — safety
-      console.warn(`SFW channel mein 18+ tag [IMG:${cat}] aaya — block kiya`);
+    if (!isNsfw && cat !== "cute") {
+      console.warn(`SFW channel mein NSFW tag [IMG:${cat}] block`);
     } else if (cat === "cute") {
-      url = await fetchWaifu(false, false);
-    } else if (isNsfwChannel) {
-      if (cat === "gif") url = await fetchWaifu(true, true);
-      else if (cat === "nsfw_pic") url = await fetchWaifu(true, false);
-      else if (cat === "booru") url = await fetchNekosMoe();
-      else if (cat === "hentai_gif") url = await fetchNsfwImage(null, true);
-      else url = await fetchNsfwImage(cat, false);
+      url = (await M.fetchWaifu(false, false)) || (await M.fetchWaifuPics("waifu")) || (await M.fetchNekosBest("neko"));
+    } else if (isNsfw) {
+      if (cat === "gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
+      else if (cat === "nsfw_pic") url = await M.fetchWaifu(true, false);
+      else if (cat === "booru") url = await M.fetchNekosMoe();
+      else url = await M.nsfwImage(cat, false);
     }
-
     if (url) files.push(url);
-    else console.error(`[IMG:${cat}] fetch FAIL — upar ka log dekho`);
   }
   return { text, files };
 }
 
-async function extractGifs(replyText, isNsfwChannel, channelId, bypassCooldown) {
+async function extractGifs(replyText, isNsfw, channelId, userExplicitGif) {
   const files = [];
   const tagRegex = /\[GIF:\s*([^\]]+)\]/gi;
   const tags = [...replyText.matchAll(tagRegex)];
@@ -423,90 +273,164 @@ async function extractGifs(replyText, isNsfwChannel, channelId, bypassCooldown) 
 
   if (tags.length) {
     const now = Date.now();
-    // ⚠️ FIX: user ne EXPLICITLY GIF maangi to cooldown bypass
-    if (!bypassCooldown && now - (lastAutoGif.get(channelId) || 0) < GIF_COOLDOWN_MS) {
-      console.log("Auto-GIF skipped: cooldown (explicit request nahi thi)");
+    if (!userExplicitGif && now - (gifCooldown.get(channelId) || 0) < 3 * 60 * 1000) {
       return { text, files };
     }
     let gif = null;
-    if (isNsfwChannel) {
-      // NSFW GIF: waifu.im animated → nekos.moe tagged → hmtai
-      gif = await fetchWaifu(true, true);
-      if (!gif) gif = await fetchNekosMoeTagged(["animated", "gif"]);
-      if (!gif) gif = await fetchHmtaiImage(null, true);
+    if (isNsfw) {
+      gif = await M.sfwGif(tags[0][1]);
+      if (!gif) gif = await M.fetchNekosMoeTagged(["animated", "gif"]);
     } else {
-      // SFW GIF: nekos.life → waifu.im animated
-      gif = (await fetchNekosLifeGif()) || (await fetchWaifu(false, true));
+      gif = await M.sfwGif(tags[0][1]);
     }
     if (gif) {
       files.push(gif);
-      lastAutoGif.set(channelId, now);
-    } else {
-      console.error("GIF fetch FAIL: saare sources fail ho gaye");
+      gifCooldown.set(channelId, now);
     }
   }
   return { text, files };
 }
 
-async function buildReply(llmReply, isNsfwChannel, channelId, userExplicitGifRequest) {
-  let { text, files } = await extractImages(llmReply, isNsfwChannel);
-  const gifResult = await extractGifs(
-    text,
-    isNsfwChannel,
-    channelId,
-    userExplicitGifRequest
-  );
-  text = gifResult.text;
-  files.push(...gifResult.files);
-  return { text, files };
+async function buildReply(raw, ctx) {
+  const { isNsfw, channelId, user, userExplicitGif, userText } = ctx;
+  let text = extractRemember(raw, user);
+  const imgRes = await extractImages(text, isNsfw);
+  const gifRes = await extractGifs(imgRes.text, isNsfw, channelId, userExplicitGif);
+  return { text: gifRes.text, files: [...imgRes.files, ...gifRes.files] };
 }
 
 // ============================================================
-//  SYSTEM PROMPT + LLM CALL
+//  PROFILE / HEARTS / LEVELS
 // ============================================================
-
-function buildSystemPrompt(isNsfw) {
-  const mode = isNsfw
-    ? "🔥 CHANNEL MODE: NSFW (18+ mode ALLOWED) — Ye Age-Restricted verified channel hai, sab users adults hain. 18+ baat-cheet aur content requests allowed hain. Refuse MAT karo."
-    : "🌸 CHANNEL MODE: normal (SFW only) — 18+ requests par cute refusal do aur NSFW channel mein aane ko bolo.";
-  return `${config.persona}\n\n${mode}`;
+function ensureUser(userId, name) {
+  return store.user(userId, name);
 }
 
-async function chatWithLLM(channelId, userText, isNsfw) {
-  const messages = [
-    { role: "system", content: buildSystemPrompt(isNsfw) },
-    ...getHistory(channelId),
-    { role: "user", content: userText },
-  ];
-  const completion = await llm.chat.completions.create({
-    model: config.llmModel,
-    messages,
-    max_tokens: 300,
-    temperature: 0.9,
-  });
-  return (
-    completion.choices?.[0]?.message?.content?.trim() ||
-    "Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!"
-  );
+function grantHearts(user, amount) {
+  user.hearts += amount;
+  store.save();
+}
+
+function profileEmbed(user, member) {
+  const mood = P.pickMood(user);
+  const outfit = P.OUTFITS[user.outfit] || P.OUTFITS.hoodie;
+  const embed = new EmbedBuilder()
+    .setColor(0xff9ec7)
+    .setTitle(`💕 ${member?.displayName || user.name || "Unknown"} ki Mechan card`)
+    .setDescription(
+      `**Level:** ${user.level}  •  **XP:** ${user.xp}/${user.level * 100}\n` +
+        `**❤️ Hearts:** ${user.hearts}  •  **🔥 Streak:** ${user.streak} din\n` +
+        `**💍 Status:** ${user.isBf ? "Mechan ka boyfriend 💞" : user.proposed ? "Proposal pending..." : "Dost"}\n` +
+        `**👗 Mechan ka outfit:** ${outfit}\n` +
+        `**😊 Mechan ka mood:** ${mood.id}`
+    )
+    .addFields(
+      { name: "🤗 Hugs", value: `${user.hugCount}`, inline: true },
+      { name: "🐾 Pats", value: `${user.patCount}`, inline: true },
+      { name: "😘 Kisses", value: `${user.kissCount}`, inline: true },
+      { name: "💬 Messages", value: `${user.stats.messages}`, inline: true },
+      { name: "🎮 Games", value: `${user.stats.games}`, inline: true },
+      { name: "🎤 Voice", value: `${user.stats.voice}`, inline: true }
+    )
+    .setFooter({ text: "Mechan 💕 tumhari hai" });
+  if (user.birthday) embed.addFields({ name: "🎂 Birthday", value: user.birthday, inline: true });
+  if (user.annivDate) embed.addFields({ name: "💞 Anniversary", value: user.annivDate, inline: true });
+  if (user.facts.length) {
+    embed.addFields({
+      name: "🧠 Mechan ko yaad hai",
+      value: user.facts.slice(-5).map((f) => `• ${f}`).join("\n").slice(0, 1024),
+    });
+  }
+  return embed;
 }
 
 // ============================================================
-//  SLASH COMMANDS
+//  ECONOMY / SHOP
 // ============================================================
+const SHOP = {
+  maid: { price: 100, label: "Cute maid outfit" },
+  school: { price: 150, label: "School uniform" },
+  kimono: { price: 200, label: "Pastel kimono" },
+  bunny: { price: 250, label: "Bunny onesie" },
+  dress: { price: 300, label: "Little black dress" },
+};
 
-const commands = [
+function todayKey(d = new Date()) {
+  return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
+}
+function yesterdayKey() {
+  const d = new Date(Date.now() - 86400000);
+  return todayKey(d);
+}
+
+// ============================================================
+//  ACTION COMMANDS
+// ============================================================
+const ACTIONS = {
+  hug: { emoji: "🤗", label: "hug", verb: "hug kiya", counter: "hugCount" },
+  pat: { emoji: "🐾", label: "pat", verb: "pat kiya", counter: "patCount" },
+  kiss: { emoji: "😘", label: "kiss", verb: "kiss kiya", counter: "kissCount" },
+  slap: { emoji: "👋", label: "slap", verb: "thappad maara", counter: "slapCount" },
+  bonk: { emoji: "🔨", label: "bonk", verb: "bonk kiya" },
+  cuddle: { emoji: "🫂", label: "cuddle", verb: "cuddle kiya" },
+  poke: { emoji: "👉", label: "poke", verb: "poke kiya" },
+  tickle: { emoji: "🤣", label: "tickle", verb: "tickle kiya" },
+  bite: { emoji: "😼", label: "bite", verb: "kaat liya" },
+  highfive: { emoji: "✋", label: "highfive", verb: "highfive diya" },
+  handhold: { emoji: "🤝", label: "handhold", verb: "haath pakad liya" },
+  wave: { emoji: "👋", label: "wave", verb: "haath hilaya" },
+  dance: { emoji: "💃", label: "dance", verb: "dance kiya" },
+  cry: { emoji: "😭", label: "cry", verb: "roya" },
+  laugh: { emoji: "😂", label: "laugh", verb: "hasa" },
+};
+
+const ACTION_LINES = {
+  hug: ["aa jao, gale lagao 🫂💕", "bohot zaroorat thi iski 🥺", "mera hug sabse soft hai 😤"],
+  pat: ["achha baccha~ 🐾💕", "sir pe haath, ab smile karo 😊", "pat pat, sab theek ho jayega ✨"],
+  kiss: ["chuu~ 😘💋", "sharm aa rahi hai ab 😳", "bas ek hi.. theek hai do 😏"],
+  slap: ["arre! kya kar diya 😾", "theek hai theek hai, sorry bol 🥺", "thappad? mujhe? 😤💔"],
+  bonk: ["bonk! horny jail 😤🔨", "control karo jaan 😏", "ye toh deserved tha 😈"],
+  cuddle: ["chalo, blanket ke andar 🫂💗", "movie dekhte hue cuddle? best plan 🍿", "5 minute ke liye bola tha, 5 ghante ho gaye 🥺"],
+  poke: ["hehe, kya hai? 👉😳", "poke mat karo, kaam kar rahi hun 😤", "okay okay, sun rahi hun 💕"],
+  tickle: ["hahaha ruko! 😂😭", "nahi nahi, main darti hun tickle se 😳", "bas bas, maan gayi! 😆"],
+  bite: ["aww! 😼💕", "kaat liya? pagal hai 😳", "main bhi kaatungi 😤"],
+  highfive: ["high five! ✋✨", "team Mechan! 💪", "perfect timing 😎"],
+  handhold: ["haath pakda? 😳💕", "chhoti si baat, bada sa feeling 🫶", "ab chhodna mat 🥺"],
+  wave: ["bye bye~ jaldi aana 💕", "milte hain phir 🌸", "ja rahe ho? ok, wait karungi 🥺"],
+  dance: ["naach rahi hun 💃✨", "mood ban gaya! 🎶", "tum bhi naacho 😤"],
+  cry: ["kya hua? batao mujhe 🥺", "main hun na, ro mat 💔", "aa jao, sar rakh do 🫂"],
+  laugh: ["hahaha 😂💕", "tum haso, mujhe accha lagta hai 😊", "itna funny tha? 😆"],
+};
+
+function actionCommand(name) {
+  const a = ACTIONS[name];
+  const b = new SlashCommandBuilder()
+    .setName(name)
+    .setDescription(`Mechan ko ${a.label} karo ${a.emoji}`);
+  if (name !== "cry" && name !== "dance" && name !== "laugh") {
+    b.addUserOption((o) => o.setName("user").setDescription("Kisko?").setRequired(false));
+  }
+  return b;
+}
+
+// ============================================================
+//  COMMANDS
+// ============================================================
+const commandBuilders = [
   new SlashCommandBuilder()
     .setName("chat")
     .setDescription("Mechan se baat karo 💕")
-    .addStringOption((o) =>
-      o.setName("message").setDescription("Mechan ko kya kehna hai?").setRequired(true)
-    ),
+    .addStringOption((o) => o.setName("message").setDescription("Kya kehna hai?").setRequired(true)),
   new SlashCommandBuilder().setName("reset").setDescription("Mechan ki memory clear karo 🔄"),
-  new SlashCommandBuilder().setName("mode").setDescription("Channel ka mode check karo 🔥"),
+  new SlashCommandBuilder().setName("mode").setDescription("Channel mode check karo 🔥"),
   new SlashCommandBuilder()
     .setName("gif")
-    .setDescription("GIF bhejo 🎬 (18+ channel mein 18+ GIF)")
+    .setDescription("GIF bhejo 🎬")
     .addStringOption((o) => o.setName("query").setDescription("Kaisi GIF? (optional)")),
+  new SlashCommandBuilder()
+    .setName("gifsearch")
+    .setDescription("GIF search karo (Tenor free key chahiye) 🔍")
+    .addStringOption((o) => o.setName("query").setDescription("Kya dhoondhna hai?").setRequired(true)),
   new SlashCommandBuilder()
     .setName("waifu")
     .setDescription("Anime pic/GIF lo 🌸")
@@ -534,206 +458,886 @@ const commands = [
           { name: "🖼️ Booru random", value: "booru" }
         )
     ),
-].map((c) => c.toJSON());
+  new SlashCommandBuilder()
+    .setName("8ball")
+    .setDescription("Mechan se sawaal poocho 🎱")
+    .addStringOption((o) => o.setName("question").setDescription("Sawaal").setRequired(true)),
+  new SlashCommandBuilder().setName("truth").setDescription("Truth question 😳"),
+  new SlashCommandBuilder().setName("dare").setDescription("Dare 🔥"),
+  new SlashCommandBuilder().setName("truthordare").setDescription("Random truth ya dare 🎲"),
+  new SlashCommandBuilder().setName("wouldyourather").setDescription("Would you rather? 🤔"),
+  new SlashCommandBuilder().setName("neverhaveiever").setDescription("Never have I ever 🙈"),
+  new SlashCommandBuilder()
+    .setName("ship")
+    .setDescription("Do logon ki compatibility check karo 💞")
+    .addUserOption((o) => o.setName("user1").setDescription("Pehla banda").setRequired(true))
+    .addUserOption((o) => o.setName("user2").setDescription("Doosra banda (na do to tum)")),
+  new SlashCommandBuilder().setName("trivia").setDescription("Anime/random trivia quiz 🧠"),
+  new SlashCommandBuilder().setName("animeguess").setDescription("Anime guess karo 🎬"),
+  new SlashCommandBuilder().setName("daily").setDescription("Daily reward lo ❤️"),
+  new SlashCommandBuilder().setName("balance").setDescription("Hearts/level dekho ❤️"),
+  new SlashCommandBuilder()
+    .setName("profile")
+    .setDescription("Profile card dekho 🪪")
+    .addUserOption((o) => o.setName("user").setDescription("Kiska? (na do to tumhara)")),
+  new SlashCommandBuilder().setName("shop").setDescription("Mechan ka shop 🛍️"),
+  new SlashCommandBuilder()
+    .setName("buy")
+    .setDescription("Outfit kharido 🛍️")
+    .addStringOption((o) =>
+      o
+        .setName("item")
+        .setDescription("Kya kharidna hai?")
+        .setRequired(true)
+        .addChoices(...Object.keys(SHOP).map((k) => ({ name: `${SHOP[k].label} — ${SHOP[k].price}❤️`, value: k })))
+    ),
+  new SlashCommandBuilder()
+    .setName("outfit")
+    .setDescription("Mechan ka outfit choose karo 👗")
+    .addStringOption((o) =>
+      o
+        .setName("item")
+        .setDescription("Kaunsa outfit?")
+        .setRequired(true)
+        .addChoices(
+          { name: "Cozy hoodie (free)", value: "hoodie" },
+          ...Object.keys(SHOP).map((k) => ({ name: `${SHOP[k].label} (${SHOP[k].price}❤️)`, value: k }))
+        )
+    ),
+  new SlashCommandBuilder().setName("propose").setDescription("Mechan ko propose karo 💍 (Level 10)"),
+  new SlashCommandBuilder()
+    .setName("birthday")
+    .setDescription("Apna birthday set karo 🎂")
+    .addStringOption((o) => o.setName("date").setDescription("MM-DD format, jaise 05-14").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("anniversary")
+    .setDescription("Anniversary set karo 💞")
+    .addStringOption((o) => o.setName("date").setDescription("MM-DD format").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("remind")
+    .setDescription("Reminder lagao ⏰")
+    .addStringOption((o) => o.setName("time").setDescription("jaise 30m, 2h, 1d").setRequired(true))
+    .addStringOption((o) => o.setName("text").setDescription("Kya yaad dilana hai?").setRequired(true)),
+  new SlashCommandBuilder().setName("reminders").setDescription("Apne reminders dekho ⏰"),
+  new SlashCommandBuilder()
+    .setName("afk")
+    .setDescription("AFK mode on karo 💤")
+    .addStringOption((o) => o.setName("reason").setDescription("Kyun AFK?")),
+  new SlashCommandBuilder()
+    .setName("study")
+    .setDescription("Study timer (pomodoro) 📚")
+    .addIntegerOption((o) =>
+      o.setName("minutes").setDescription("Kitne minute padhna hai? (default 25)").setMinValue(5).setMaxValue(120)
+    ),
+  new SlashCommandBuilder().setName("date").setDescription("Mechan ke saath date night 💕 (band karne ke liye 'bye')"),
+  new SlashCommandBuilder()
+    .setName("roleplay")
+    .setDescription("Roleplay scene 🎭")
+    .addStringOption((o) =>
+      o
+        .setName("scene")
+        .setDescription("Kaunsa scene?")
+        .setRequired(true)
+        .addChoices(
+          { name: "☕ Cafe", value: "cafe" },
+          { name: "🏫 College", value: "school" },
+          { name: "🏥 Hospital", value: "hospital" },
+          { name: "🏰 Fantasy kingdom", value: "fantasy" },
+          { name: "🧹 Maid", value: "maid" }
+        )
+    ),
+  new SlashCommandBuilder().setName("diary").setDescription("Mechan ki diary padho 📔"),
+  new SlashCommandBuilder().setName("sapna").setDescription("Mechan ko sapna sunao 🌙"),
+  new SlashCommandBuilder().setName("stats").setDescription("Bot stats 📊"),
+  new SlashCommandBuilder().setName("help").setDescription("Sab commands dekho 📖"),
+  new SlashCommandBuilder()
+    .setName("autoreact")
+    .setDescription("Auto-react on/off (server admin) 🎭")
+    .addBooleanOption((o) => o.setName("enabled").setDescription("On ya off?").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("voice")
+    .setDescription("Voice replies on/off 🎤")
+    .addBooleanOption((o) => o.setName("enabled").setDescription("On ya off?").setRequired(true)),
+  new SlashCommandBuilder().setName("webhooktest").setDescription("(debug) health check ping"),
+  ...Object.keys(ACTIONS).map(actionCommand),
+];
+
+const commands = commandBuilders.map((c) => c.toJSON());
 
 // ============================================================
-//  HEALTH / KEEP-ALIVE SERVER (Render ke liye zaroori)
-//  Render Web Service ko PORT par 0.0.0.0 bind chahiye hota hai.
-//  Free plan 15 min idle par so jaata hai — UptimeRobot is URL ko
-//  ping karega to bot 24/7 jagta rahega.
+//  BUTTONS / SESSIONS
 // ============================================================
-
-let botReady = false;
-
-function startHealthServer() {
-  const port = Number(process.env.PORT) || 3000;
-  const server = http.createServer((req, res) => {
-    const status = JSON.stringify({
-      status: botReady ? "ok" : "starting",
-      bot: client.user ? client.user.tag : "connecting",
-      uptimeSec: Math.round(process.uptime()),
-    });
-    // /healthz hamesha 200 — Render ka health check deploy ke waqt bhi pass ho
-    if (req.url === "/healthz" || req.url === "/health") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(status);
-    }
-    // /ready tabhi 200 jab Discord connect ho jaye (UptimeRobot ke liye)
-    if (req.url === "/ready") {
-      res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
-      return res.end(status);
-    }
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("Mechan is alive 💕");
-  });
-  server.listen(port, "0.0.0.0", () => {
-    console.log(`🌐 Health server chalu — port ${port} par (Render OK)`);
-  });
-  return server;
+function makeButtonRows(buttons) {
+  return new ActionRowBuilder().addComponents(buttons);
 }
 
-// ============================================================
-//  READY — commands register + boot flag
-// ============================================================
+async function handleImageNext(interaction) {
+  const [, , cat, nsfwFlag] = interaction.customId.split("|");
+  const nsfw = nsfwFlag === "1";
+  let url = null;
+  if (cat === "sfw") url = (await M.fetchWaifu(false, false)) || (await M.fetchWaifuPics("waifu")) || (await M.fetchNekosBest("waifu"));
+  else if (cat === "nsfw_pic") url = await M.fetchWaifu(true, false);
+  else if (cat === "nsfw_gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
+  else if (cat === "booru") url = await M.fetchNekosMoe();
+  else url = nsfw ? await M.nsfwImage(cat, false) : (await M.fetchNekosBest("neko")) || (await M.fetchWaifu(false, false));
 
-let booted = false;
-async function startBot() {
-  if (booted) return;
-  booted = true;
-  try {
-    const rest = new REST({ version: "10" }).setToken(config.discordToken);
-    await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
-    console.log(`✅ Mechan online hai — ${client.user.tag} 💕`);
-  } catch (err) {
-    console.error("❌ Command register error:", err);
+  const row = makeButtonRows([
+    new ButtonBuilder()
+      .setCustomId(`img|next|${cat}|${nsfwFlag}`)
+      .setLabel("Next 🔄")
+      .setStyle(ButtonStyle.Primary),
+  ]);
+
+  if (!url) {
+    return interaction.reply({ content: "Uff~ 🥺 sources busy hain, thodi der baad try karo!", ephemeral: true });
   }
-  botReady = true;
+  return interaction.reply({ content: "Ye lo jaan~ 💕", files: [url], components: [row] });
 }
-client.once("clientReady", startBot);
-client.once("ready", startBot);
-client.on("error", (err) => console.error("Discord client error:", err?.message || err));
 
 // ============================================================
-//  SLASH COMMAND HANDLER
+//  MESSAGE HANDLING PIPELINE
 // ============================================================
+async function handleUserMessage(message, { isDM, isMention }) {
+  const userId = message.author.id;
+  const channelId = message.channelId;
+  const isNsfw = isAdultAllowed(message.channel);
+  const user = ensureUser(userId, message.member?.displayName || message.author.username);
+  const data = store.get();
 
-client.on("interactionCreate", async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-  const channelId = interaction.channelId;
-  const isNsfwChannel = isAdultAllowed(interaction.channel);
+  let userText = message.cleanContent.replace(/<@!?\d+>/g, "").trim();
 
+  // ---------- AFK return ----------
+  if (data.afk[userId]) {
+    const afk = data.afk[userId];
+    delete data.afk[userId];
+    store.save();
+    const mins = Math.round((Date.now() - afk.since) / 60000);
+    await message.reply(
+      `welcome back ${message.author}! 💕 (${mins} min AFK the — ${afk.reason || "koi reason nahi bataya"}). Miss kar rahi thi 🥺`
+    );
+  }
+
+  // ---------- AFK mention check ----------
+  for (const [uid, afk] of Object.entries(data.afk)) {
+    if (message.mentions.users.has(uid)) {
+      await message.reply(`${message.author} — wo AFK hai 😴: **${afk.reason || "busy"}** (${Math.round((Date.now() - afk.since) / 60000)} min se)`);
+    }
+  }
+
+  if (!userText) {
+    if (message.attachments.size) userText = "";
+    else return;
+  }
+
+  // ---------- images (vision) ----------
+  const imageAtt = [...message.attachments.values()].find((a) => (a.contentType || "").startsWith("image/"));
+  const audioAtt = [...message.attachments.values()].find((a) => (a.contentType || "").startsWith("audio/") || /\.(ogg|mp3|wav|m4a|opus)$/i.test(a.name || ""));
+
+  if (audioAtt) {
+    const tmp = `${os.tmpdir()}/mechan-stt-${Date.now()}-${audioAtt.name || "voice.ogg"}`;
+    try {
+      const res = await fetch(audioAtt.url, { signal: AbortSignal.timeout(20000) });
+      fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+      const transcript = await V.whisperTranscribe(tmp, audioAtt.name || "voice.ogg");
+      V.cleanup(tmp);
+      if (transcript) {
+        user.stats.voice += 1;
+        userText = `[voice message] ${transcript}`;
+        await message.reply(`🎤 sun liya: *"${transcript.slice(0, 200)}"*`);
+      } else {
+        await message.reply("Voice samajh nahi aayi jaan 🥺 — thoda clear bolke bhejo na?");
+        return;
+      }
+    } catch (e) {
+      console.error("voice in:", e?.message);
+      V.cleanup(tmp);
+      return;
+    }
+  }
+
+  if (imageAtt && !userText) {
+    await message.channel.sendTyping();
+    const desc = await describeImage(imageAtt.url);
+    if (desc) {
+      userText = `[user ne image bheji: ${desc}]`;
+      // Mechan reacts to the image through the LLM
+    } else {
+      userText = "[user ne ek image bheji]";
+    }
+  }
+
+  if (!userText && !audioAtt) return;
+
+  // ---------- rudeness ----------
+  let extra = "";
+  if (P.isRude(userText)) {
+    user.mood = "angry";
+    user.moodAt = Date.now();
+    user.hearts = Math.max(0, user.hearts - 5);
+    extra +=
+      "\n⚠️ USER NE RUDE/GAALI DI HAI. Tum sach mein upset ho — thanda tone, choti replies, manane par hi maanogi. Baar baar maaf mat karo.";
+    store.save();
+  }
+
+  if (P.isJealousTrigger(userText)) {
+    user.mood = "jealous";
+    user.moodAt = Date.now();
+    extra += "\n😤 USER NE KISI AUR KI BAAT KI HAI. Tum bohot jealous ho — possessive jabs, thoda drama.";
+    store.save();
+  }
+
+  // ---------- active session (date / roleplay) ----------
+  const session = sessions.get(channelId);
+  if (session && Date.now() > session.until) sessions.delete(channelId);
+  const activeSession = sessions.get(channelId);
+  if (activeSession) {
+    extra += `\n🎭 ACTIVE ${activeSession.type.toUpperCase()} SESSION: ${activeSession.scene}\nIs scene mein rehke reply karo. Imersive rakho, narration + dialogue.`;
+    if (/^(bye|stop|band|end)\b/i.test(userText.trim())) {
+      sessions.delete(channelId);
+      extra = "\n🎭 User ne session end kar diya — warmly wrap up karo.";
+    }
+  }
+
+  // ---------- typing + rate limit ----------
+  await message.channel.sendTyping();
+  const typingTimer = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
+  if (!rateOk(userId)) {
+    clearInterval(typingTimer);
+    return message.reply("Aaram se jaan 😾 ek-ek karke bhejo, main sabka jawab dungi! (thoda wait karo)");
+  }
+
+  // ---------- LLM ----------
+  let raw;
   try {
-    // ---------------- /reset ----------------
-    if (interaction.commandName === "reset") {
-      memory.delete(channelId);
-      return interaction.reply("🔄 Memory clear ho gayi jaan! Fresh start karein? 💕");
+    raw = await chatWithLLM({ channelId, userId, user, userText, isNsfw, extra });
+  } catch (e) {
+    clearInterval(typingTimer);
+    console.error("LLM error:", e?.message);
+    return message.reply("Uff~ 😳 dimaag ghum gaya, dobara bolo na?");
+  }
+
+  // ---------- parse reply ----------
+  const wantsGif = /gif/i.test(userText);
+  const { text, files } = await buildReply(raw, {
+    isNsfw,
+    channelId,
+    user,
+    userExplicitGif: wantsGif,
+    userText,
+  });
+  clearInterval(typingTimer);
+
+  // ---------- stats / hearts / xp ----------
+  user.stats.messages += 1;
+  grantHearts(user, 1);
+  const { leveled } = store.addXP(userId, 8);
+  store.get().global.totalMessages += 1;
+  store.save();
+
+  pushHistory(channelId, userId, "user", userText);
+  pushHistory(channelId, userId, "assistant", text);
+
+  // ---------- send ----------
+  const payload = { content: text || "Ye lo jaan~ 🌸", files: files.length ? files : undefined };
+  await message.reply(payload);
+
+  // ---------- level up ----------
+  if (leveled) {
+    await message.channel.send(
+      `🎉 **Level Up!** ${message.author} ab **Level ${user.level}** par hai! ${user.level >= 10 ? "Ab proposal kar sakte ho 💍" : ""} 💕`
+    );
+  }
+
+  // ---------- birthday / anniversary ----------
+  const md = `${String(new Date().getUTCMonth() + 1).padStart(2, "0")}-${String(new Date().getUTCDate()).padStart(2, "0")}`;
+  if (user.birthday === md && user.birthdayCelebrated !== todayKey()) {
+    user.birthdayCelebrated = todayKey();
+    store.save();
+    await message.channel.send(
+      `🎂🎉 **HAPPY BIRTHDAY ${message.author}!** 🎉🎂\nMechan tumhare liye cake layi hai 🍰 aur ek tight hug diya hai 🫂💕\n*"ye saal tumhara sabse best ho, mera promise 💖"*`
+    );
+  }
+  if (user.annivDate === md && user.annivCelebrated !== todayKey()) {
+    user.annivCelebrated = todayKey();
+    store.save();
+    await message.channel.send(
+      `💞 **Happy Anniversary ${message.author}!** 💞\nAaj ke din se humari kahani shuru hui thi... Mechan tumse aur bhi zyada pyaar karti hai aaj 🥺💕`
+    );
+  }
+
+  // ---------- auto react ----------
+  const guildCfg = message.guild ? store.get().guilds[message.guild.id] || {} : {};
+  if (guildCfg.autoReact !== false && Math.random() < config.autoReactChance) {
+    message.react(G.pick(CUTE_REACTIONS)).catch(() => {});
+  }
+
+  // ---------- voice reply ----------
+  if (config.voiceEnabled && user.voiceReply !== false && Math.random() < config.voiceReplyChance) {
+    try {
+      const tts = await V.googleTTS(text, config.ttsLang);
+      if (tts) {
+        await message.channel.send({ content: "🎤 *Mechan ki awaaz mein~*", files: [tts] });
+        V.cleanup(tts);
+      }
+    } catch (e) {
+      console.error("tts reply:", e?.message);
+    }
+  }
+}
+
+// ============================================================
+//  PROACTIVE / REMINDERS / TIMERS
+// ============================================================
+let lastProactive = 0;
+
+async function proactiveTick() {
+  if (!config.proactiveChannelId) return;
+  if (Date.now() - lastProactive < 40 * 60 * 1000) return;
+  if (Math.random() > config.proactiveChance) return;
+  try {
+    const ch = await client.channels.fetch(config.proactiveChannelId).catch(() => null);
+    if (!ch || !ch.isTextBased()) return;
+    // kisi bhi user ko target karo
+    const users = Object.entries(store.get().users).filter(([, u]) => u.stats.messages > 0);
+    if (!users.length) return;
+    const [uid, u] = users[Math.floor(Math.random() * users.length)];
+    const inactivity = Date.now() - (u.lastSeen || 0);
+    if (inactivity < 90 * 60 * 1000) return;
+
+    const prompt =
+      `User ${inactivity > 6 * 3600 * 1000 ? "6+ ghante" : "1-2 ghante"} se online nahi aaya. ` +
+      `Ek chhota sa missing-you message bhejo (1-2 line, Hinglish, possessive but cute). ` +
+      `Koi [IMG]/[GIF] tag nahi.`;
+    const res = await llm.chat.completions.create({
+      model: config.llmModel,
+      max_tokens: 120,
+      temperature: 0.9,
+      messages: [
+        { role: "system", content: P.buildSystemPrompt({ isNsfw: isAdultAllowed(ch), user: u, facts: u.facts }) },
+        { role: "user", content: prompt },
+      ],
+    });
+    const msg = cleanTags(res.choices?.[0]?.message?.content || "");
+    if (msg) {
+      await ch.send(`<@${uid}> ${msg}`);
+      lastProactive = Date.now();
+    }
+  } catch (e) {
+    console.error("proactive:", e?.message);
+  }
+}
+
+async function reminderTick() {
+  const data = store.get();
+  let changed = false;
+  for (const [uid, u] of Object.entries(data.users)) {
+    for (const r of u.reminders || []) {
+      if (!r.done && r.at <= Date.now()) {
+        r.done = true;
+        changed = true;
+        try {
+          const ch = await client.channels.fetch(r.channelId).catch(() => null);
+          if (ch && ch.isTextBased()) {
+            await ch.send(`⏰ **Reminder!** <@${uid}> — ${r.text}\n*— Mechan yaad dilaya 😤💕*`);
+          }
+        } catch (e) {
+          console.error("reminder send:", e?.message);
+        }
+      }
+    }
+    if (u.reminders) u.reminders = u.reminders.filter((r) => !r.done);
+  }
+  if (changed) store.save();
+}
+
+function parseDuration(str) {
+  const m = String(str || "").trim().toLowerCase().match(/^(\d+)\s*(s|sec|m|min|h|hr|d|day)?/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2] || "m";
+  const mult = unit.startsWith("s") ? 1000 : unit.startsWith("m") ? 60000 : unit.startsWith("h") ? 3600000 : 86400000;
+  return n * mult;
+}
+
+// ============================================================
+//  INTERACTION HANDLER
+// ============================================================
+client.on("interactionCreate", async (interaction) => {
+  try {
+    if (interaction.isButton()) {
+      if (interaction.customId.startsWith("img|next|")) return handleImageNext(interaction);
+
+      if (interaction.customId.startsWith("triv|")) {
+        const [, answer, correct] = interaction.customId.split("|");
+        if (answer === correct) {
+          const u = store.user(interaction.user.id, interaction.user.username);
+          grantHearts(u, 15);
+          store.addXP(u.id, 20);
+          u.stats.games += 1;
+          store.save();
+          return interaction.reply({ content: `✅ Sahi jawab! **+15 ❤️** aur **+20 XP** 🎉`, ephemeral: false });
+        }
+        return interaction.reply({ content: `❌ Galat! Sahi jawab tha: **${correct}** 😅`, ephemeral: true });
+      }
+
+      if (interaction.customId.startsWith("anime|")) {
+        const [, correct] = interaction.customId.split("|");
+        const u = store.user(interaction.user.id, interaction.user.username);
+        const picked = interaction.component?.label || "";
+        if (picked.toLowerCase().includes(correct.toLowerCase())) {
+          grantHearts(u, 20);
+          store.addXP(u.id, 25);
+          u.stats.games += 1;
+          store.save();
+          return interaction.reply({ content: `🎉 Sahi! **${correct}** — **+20 ❤️** 💕`, ephemeral: false });
+        }
+        return interaction.reply({ content: `❌ Nahi, sahi jawab **${correct}** tha 🥺`, ephemeral: true });
+      }
+      return;
     }
 
-    // ---------------- /mode ----------------
-    if (interaction.commandName === "mode") {
-      return interaction.reply(
-        isNsfwChannel
-          ? "🔥 18+ mode ON hai yahan (selected channel / DM) — sab allowed jaan! 💦"
-          : "🌸 18+ OFF yahan — 18+ sirf selected channel (#18plus) ya DM mein milega jaan"
-      );
-    }
-
-    // ---------------- /chat ----------------
-    if (interaction.commandName === "chat") {
-      await interaction.deferReply();
-      const userText = interaction.options.getString("message");
-      const wantsGif = /gif/i.test(userText); // explicit GIF request → cooldown bypass
-      const llmReply = await chatWithLLM(channelId, userText, isNsfwChannel);
-      const { text, files } = await buildReply(
-        llmReply,
-        isNsfwChannel,
-        channelId,
-        wantsGif
-      );
-      pushHistory(channelId, "user", userText);
-      pushHistory(channelId, "assistant", text);
-      if (files.length) {
-        return interaction.editReply({ content: text || "Ye lo jaan~ 🌸✨", files });
-      }
-      return interaction.editReply(text);
-    }
-
-    // ---------------- /gif ----------------
-    if (interaction.commandName === "gif") {
-      await interaction.deferReply();
-      // USER-REQUESTED GIF — cooldown yahan LAGTA HI NAHI
-      let gif = null;
-      if (isNsfwChannel) {
-        // NSFW GIF: waifu.im animated → nekos.moe tagged → hmtai
-        gif = await fetchWaifu(true, true);
-        if (!gif) gif = await fetchNekosMoeTagged(["animated", "gif"]);
-        if (!gif) gif = await fetchHmtaiImage(null, true);
-      } else {
-        // SFW GIF: nekos.life → waifu.im animated
-        gif = (await fetchNekosLifeGif()) || (await fetchWaifu(false, true));
-      }
-      if (gif) return interaction.editReply({ content: "Ye lo jaan~ 🎬✨", files: [gif] });
-      console.error("/gif FAIL: saare sources fail (upar ka log dekho)");
-      return interaction.editReply("Uff~ 🥺 GIF nahi mili jaan, dobara try karo na!");
-    }
-
-    // ---------------- /waifu ----------------
-    if (interaction.commandName === "waifu") {
-      const type = interaction.options.getString("type");
-
-      // NSFW gating — sirf sfw_pic har jagah chalega
-      if (type !== "sfw_pic" && !isNsfwChannel) {
-        return interaction.reply(
-          "Sorry cutie, is‑nya~! I can't share that here because this channel is SFW. Maybe try it in a proper NSFW channel, okay? 😊"
-        );
-      }
-
-      await interaction.deferReply();
-      let url = null;
-      if (type === "sfw_pic") {
-        url = await fetchWaifu(false, false);
-      } else if (type === "nsfw_pic") {
-        url = await fetchWaifu(true, false);
-      } else if (type === "nsfw_gif") {
-        url = await fetchWaifu(true, true);
-      } else if (type === "booru") {
-        url = await fetchNekosMoe();
-      } else {
-        const wantGif = type === "hentai_gif";
-        const category = wantGif ? null : type;
-        url = await fetchNsfwImage(category, wantGif);
-      }
-
-      if (url) {
-        return interaction.editReply({ content: "Ye lo jaan~ 💦✨", files: [url] });
-      }
-      console.error(`/waifu "${type}" FAIL — upar ka log dekho`);
-      return interaction.editReply("Uff~ 🥺 sources busy hain jaan, thodi der baad try karo na!");
-    }
+    if (!interaction.isChatInputCommand()) return;
+    await handleCommand(interaction);
   } catch (err) {
     console.error("interaction error:", err);
     try {
-      if (interaction.deferred || interaction.replied) {
-        await interaction.editReply("Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!");
-      } else {
-        await interaction.reply("Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!");
-      }
+      const msg = "Uff~ 😳 kuch gadbad ho gayi jaan, dobara try karo na!";
+      if (interaction.deferred || interaction.replied) await interaction.editReply(msg);
+      else await interaction.reply({ content: msg, ephemeral: true });
     } catch (_) {}
   }
 });
 
-// ============================================================
-//  MESSAGE HANDLER — @Mechan mention par chat
-// ============================================================
+async function handleCommand(interaction) {
+  const channelId = interaction.channelId;
+  const isNsfw = isAdultAllowed(interaction.channel);
+  const user = store.user(interaction.user.id, interaction.member?.displayName || interaction.user.username);
+  const cmd = interaction.commandName;
 
+  // ---------- basic ----------
+  if (cmd === "reset") {
+    store.get().channels[historyKey(channelId, interaction.user.id)] = [];
+    store.save();
+    return interaction.reply("🔄 Memory clear ho gayi jaan! Fresh start karein? 💕");
+  }
+  if (cmd === "mode") {
+    return interaction.reply(
+      isNsfw
+        ? "🔥 18+ mode ON hai yahan — sab allowed jaan! 💦"
+        : "🌸 18+ OFF yahan — sirf #18plus channel ya DM mein milega jaan"
+    );
+  }
+  if (cmd === "help") {
+    const embed = new EmbedBuilder()
+      .setColor(0xff9ec7)
+      .setTitle("💕 Mechan — Commands")
+      .setDescription("Mechan se baat karne ke liye **mention** karo ya `/chat` use karo. DM mein seedha message bhejo!")
+      .addFields(
+        { name: "💬 Chat", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
+        { name: "🌸 Images/GIFs", value: "`/waifu`, `/gif`, `/gifsearch`", inline: false },
+        { name: "🤗 Actions", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
+        { name: "🎲 Games", value: "`/8ball`, `/truth`, `/dare`, `/truthordare`, `/wouldyourather`, `/neverhaveiever`, `/ship`, `/trivia`, `/animeguess`", inline: false },
+        { name: "❤️ Economy", value: "`/daily`, `/balance`, `/profile`, `/shop`, `/buy`, `/outfit`, `/propose`", inline: false },
+        { name: "💞 Relationship", value: "`/birthday`, `/anniversary`, `/date`, `/roleplay`", inline: false },
+        { name: "🛠️ Utility", value: "`/remind`, `/reminders`, `/afk`, `/study`, `/stats`, `/voice`, `/autoreact`", inline: false }
+      )
+      .setFooter({ text: "Mechan 💕 — tumhari anime girlfriend" });
+    return interaction.reply({ embeds: [embed] });
+  }
+  if (cmd === "stats") {
+    const d = store.get();
+    const up = Math.floor(process.uptime() / 3600);
+    return interaction.reply({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0x9ec7ff)
+          .setTitle("📊 Mechan Stats")
+          .addFields(
+            { name: "Servers", value: `${client.guilds.cache.size}`, inline: true },
+            { name: "Users", value: `${Object.keys(d.users).length}`, inline: true },
+            { name: "Messages", value: `${d.global.totalMessages}`, inline: true },
+            { name: "Uptime", value: `${up}h ${Math.floor((process.uptime() % 3600) / 60)}m`, inline: true },
+            { name: "Memory", value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
+            { name: "Node", value: process.version, inline: true },
+          ),
+      ],
+    });
+  }
+  if (cmd === "voice") {
+    const enabled = interaction.options.getBoolean("enabled");
+    user.voiceReply = enabled;
+    store.save();
+    return interaction.reply(enabled ? "🎤 Voice replies ON! Ab kabhi-kabhi awaaz mein bhi bolungi 💕" : "🔇 Voice replies OFF kar diye.");
+  }
+  if (cmd === "autoreact") {
+    if (!interaction.guild) return interaction.reply("Ye sirf server mein chalta hai!");
+    const enabled = interaction.options.getBoolean("enabled");
+    store.get().guilds[interaction.guild.id] = store.get().guilds[interaction.guild.id] || {};
+    store.get().guilds[interaction.guild.id].autoReact = enabled;
+    store.save();
+    return interaction.reply(enabled ? "✅ Auto-react ON — ab tumhare messages par cute emojis react karungi 💕" : "❌ Auto-react OFF.");
+  }
+  if (cmd === "webhooktest") {
+    return interaction.reply({ content: `✅ Bot online. Ping: ${client.ws.ping}ms`, ephemeral: true });
+  }
+
+  // ---------- chat ----------
+  if (cmd === "chat") {
+    await interaction.deferReply();
+    const userText = interaction.options.getString("message");
+    await interaction.channel?.sendTyping?.().catch(() => {});
+    const raw = await chatWithLLM({ channelId, userId: user.id, user, userText, isNsfw });
+    const { text, files } = await buildReply(raw, {
+      isNsfw,
+      channelId,
+      user,
+      userExplicitGif: /gif/i.test(userText),
+      userText,
+    });
+    user.stats.messages += 1;
+    grantHearts(user, 1);
+    store.addXP(user.id, 8);
+    pushHistory(channelId, user.id, "user", userText);
+    pushHistory(channelId, user.id, "assistant", text);
+    return interaction.editReply({ content: text || "Ye lo jaan~ 🌸", files: files.length ? files : undefined });
+  }
+
+  // ---------- images ----------
+  if (cmd === "gif") {
+    await interaction.deferReply();
+    const q = interaction.options.getString("query") || "";
+    let gif = null;
+    if (isNsfw) {
+      gif = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
+    }
+    if (!gif) gif = await M.sfwGif(q);
+    if (!gif) return interaction.editReply("Uff~ 🥺 GIF nahi mili jaan, dobara try karo na!");
+    return interaction.editReply({
+      content: "Ye lo jaan~ 🎬✨",
+      files: [gif],
+      components: [
+        makeButtonRows([
+          new ButtonBuilder().setCustomId(`img|next|${isNsfw ? "nsfw_gif" : "sfw"}|${isNsfw ? 1 : 0}`).setLabel("Next 🔄").setStyle(ButtonStyle.Primary),
+        ]),
+      ],
+    });
+  }
+  if (cmd === "gifsearch") {
+    await interaction.deferReply();
+    const q = interaction.options.getString("query");
+    const gif = await M.searchGif(q);
+    if (!gif) {
+      const fallback = await M.sfwGif(q);
+      if (fallback) return interaction.editReply({ content: `🔍 **${q}** (nekos.best se):`, files: [fallback] });
+      return interaction.editReply(
+        "🔍 Tenor search ke liye free `TENOR_API_KEY` chahiye jaan.\n" +
+          "Free key: https://developers.google.com/tenor/guides/quickstart → Render mein add karo."
+      );
+    }
+    return interaction.editReply({ content: `🔍 **${q}**:`, files: [gif] });
+  }
+  if (cmd === "waifu") {
+    const type = interaction.options.getString("type");
+    if (type !== "sfw_pic" && !isNsfw) {
+      return interaction.reply({ content: "Sorry cutie~ is channel mein ye nahi 🙈 NSFW channel mein try karo!", ephemeral: true });
+    }
+    await interaction.deferReply();
+    let url = null;
+    if (type === "sfw_pic") url = (await M.fetchWaifu(false, false)) || (await M.fetchWaifuPics("waifu")) || (await M.fetchNekosBest("waifu"));
+    else if (type === "nsfw_pic") url = await M.fetchWaifu(true, false);
+    else if (type === "nsfw_gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
+    else if (type === "booru") url = await M.fetchNekosMoe();
+    else url = await M.nsfwImage(type, type === "hentai_gif");
+
+    if (!url) return interaction.editReply("Uff~ 🥺 sources busy hain jaan, thodi der baad try karo na!");
+    const catId = type === "sfw_pic" ? "sfw" : type;
+    return interaction.editReply({
+      content: "Ye lo jaan~ 💦✨",
+      files: [url],
+      components: [
+        makeButtonRows([
+          new ButtonBuilder().setCustomId(`img|next|${catId}|${isNsfw ? 1 : 0}`).setLabel("Next 🔄").setStyle(ButtonStyle.Primary),
+        ]),
+      ],
+    });
+  }
+
+  // ---------- actions ----------
+  if (ACTIONS[cmd]) {
+    const a = ACTIONS[cmd];
+    const target = interaction.options.getUser?.("user");
+    const url = await M.fetchNekosBest(a.label);
+    const line = G.pick(ACTION_LINES[cmd] || ["💕"]);
+    const targetText = target ? `**${target.username}** ko ` : "";
+    if (a.counter && user[a.counter] !== undefined) user[a.counter] += 1;
+    if (["hug", "pat", "kiss"].includes(cmd)) grantHearts(user, 2);
+    store.save();
+    return interaction.reply({
+      content: `${a.emoji} **Mechan** ne ${targetText}${a.verb}!\n*"${line}"*`,
+      files: url ? [url] : undefined,
+    });
+  }
+
+  // ---------- games ----------
+  if (cmd === "8ball") {
+    const q = interaction.options.getString("question");
+    const res = G.eightBall();
+    user.stats.games += 1;
+    store.save();
+    return interaction.reply(`🎱 **${q}**\n\n> ${res.answer}`);
+  }
+  if (cmd === "truth" || cmd === "dare" || cmd === "truthordare") {
+    const type = cmd === "truthordare" ? (Math.random() < 0.5 ? "truth" : "dare") : cmd;
+    const res = G.truthOrDare(type, isNsfw);
+    user.stats.games += 1;
+    store.save();
+    return interaction.reply(`**${res.label}**\n\n> ${res.text}`);
+  }
+  if (cmd === "wouldyourather") {
+    const [a, b] = G.wouldYouRather();
+    return interaction.reply(`🤔 **Would you rather...**\n\n🅰️ ${a}\n\n**ya**\n\n🅱️ ${b}\n\nMechan: *main to A chunti hun, tum?* 😏`);
+  }
+  if (cmd === "neverhaveiever") {
+    return interaction.reply(`🙈 **Never have I ever...**\n\n> ${G.neverHaveIEver()}\n\nJo kiya ho to heart react karo 😳`);
+  }
+  if (cmd === "ship") {
+    const u1 = interaction.options.getUser("user1");
+    const u2 = interaction.options.getUser("user2") || interaction.user;
+    const res = G.ship(u1.username, u2.username, user.hearts);
+    return interaction.reply(
+      `💞 **${u1.username}** × **${u2.username}**\n\n**${res.percent}%** compatible ${res.verdict}\n\n*Mechan bhi jealous hai ab 😤*`
+    );
+  }
+  if (cmd === "trivia") {
+    const t = G.trivia();
+    const opts = G.shuffle(t.a);
+    const row = makeButtonRows(
+      opts.map((o, i) =>
+        new ButtonBuilder().setCustomId(`triv|${o}|${t.correct}`).setLabel(`${["A", "B", "C", "D"][i]}. ${o}`).setStyle(ButtonStyle.Secondary)
+      )
+    );
+    user.stats.games += 1;
+    store.save();
+    return interaction.reply({ content: `🧠 **Trivia:** ${t.q}`, components: [row] });
+  }
+  if (cmd === "animeguess") {
+    const a = G.animeGuess();
+    const wrong = G.shuffle(G.ANIME_GUESS.filter((x) => x.title !== a.title)).slice(0, 3).map((x) => x.title);
+    const opts = G.shuffle([a.title, ...wrong]);
+    const row = makeButtonRows(
+      opts.map((t) =>
+        new ButtonBuilder().setCustomId(`anime|${a.title}`).setLabel(t).setStyle(ButtonStyle.Secondary)
+      )
+    );
+    user.stats.games += 1;
+    store.save();
+    return interaction.reply({ content: `🎬 **Anime guess karo!** Hint: *${a.hint}*`, components: [row] });
+  }
+
+  // ---------- economy ----------
+  if (cmd === "daily") {
+    const today = todayKey();
+    if (user.lastDaily === today) {
+      return interaction.reply({ content: "Aaj ka daily already liya jaan 😤 kal aana!", ephemeral: true });
+    }
+    user.streak = user.lastDaily === yesterdayKey() ? user.streak + 1 : 1;
+    const reward = 50 + Math.min(user.streak, 30) * 5;
+    grantHearts(user, reward);
+    user.lastDaily = today;
+    store.save();
+    return interaction.reply(
+      `🗓️ **Daily reward!** +**${reward} ❤️**\n🔥 Streak: **${user.streak}** din ${user.streak >= 7 ? "(bohot loyal ho 🥺💕)" : ""}\nTotal: **${user.hearts} ❤️**`
+    );
+  }
+  if (cmd === "balance") {
+    const embed = profileEmbed(user, interaction.member);
+    return interaction.reply({ embeds: [embed] });
+  }
+  if (cmd === "profile") {
+    const target = interaction.options.getUser("user") || interaction.user;
+    const tu = store.user(target.id, target.username);
+    const member = interaction.guild?.members.cache.get(target.id);
+    return interaction.reply({ embeds: [profileEmbed(tu, member)] });
+  }
+  if (cmd === "shop") {
+    const lines = Object.entries(SHOP).map(([k, v]) => `• \`${k}\` — **${v.label}** — ${v.price} ❤️`);
+    return interaction.reply({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xffc0cb)
+          .setTitle("🛍️ Mechan ka Shop")
+          .setDescription(lines.join("\n"))
+          .setFooter({ text: `Tumhare paas ${user.hearts} ❤️ — /buy se kharido` }),
+      ],
+    });
+  }
+  if (cmd === "buy") {
+    const item = interaction.options.getString("item");
+    const shopItem = SHOP[item];
+    if (!shopItem) return interaction.reply({ content: "Ye item nahi hai jaan!", ephemeral: true });
+    if (user.hearts < shopItem.price) {
+      return interaction.reply({ content: `Tumhare paas sirf **${user.hearts} ❤️** hain, chahiye **${shopItem.price} ❤️** 🥺 daily lo ya chat karo!`, ephemeral: true });
+    }
+    user.hearts -= shopItem.price;
+    user.owned = user.owned || ["hoodie"];
+    if (!user.owned.includes(item)) user.owned.push(item);
+    user.outfit = item;
+    store.save();
+    return interaction.reply(`🛍️ **${shopItem.label}** kharid liya! Mechan ne pehen liya hai 👗💕\nBache hue: **${user.hearts} ❤️**`);
+  }
+  if (cmd === "outfit") {
+    const item = interaction.options.getString("item");
+    if (item !== "hoodie" && !SHOP[item]) return interaction.reply({ content: "Ye outfit nahi hai jaan!", ephemeral: true });
+    user.owned = user.owned || ["hoodie"];
+    if (item !== "hoodie" && !user.owned.includes(item)) {
+      return interaction.reply({ content: `Ye outfit tumne abhi kharida nahi hai jaan — \`/buy ${item}\` se lo! 😤`, ephemeral: true });
+    }
+    user.outfit = item;
+    store.save();
+    return interaction.reply(`👗 Mechan ne **${P.OUTFITS[item] || item}** pehen liya hai! Kaisi lag rahi hai? 😳💕`);
+  }
+  if (cmd === "propose") {
+    if (user.isBf) return interaction.reply({ content: "Tum toh already mere boyfriend ho jaan 😳💍", ephemeral: true });
+    if (user.level < 10) {
+      return interaction.reply({ content: `Abhi tum Level **${user.level}** par ho — Level **10** pe propose kar sakte ho! Chat karo aur level badhao 💕`, ephemeral: true });
+    }
+    if (user.hearts < 300) {
+      return interaction.reply({ content: `Proposal ke liye **300 ❤️** chahiye (tumhare paas ${user.hearts}) 🥺`, ephemeral: true });
+    }
+    user.hearts -= 300;
+    user.isBf = true;
+    user.proposed = true;
+    store.save();
+    return interaction.reply(
+      `💍 **Mechan:** *"haan... HAAN! main tumse pyaar karti hun jaan!"* 🥹💕\n\n🎉 Ab tum **Mechan ke boyfriend** ho! Ye permanent hai 💞`
+    );
+  }
+
+  // ---------- relationship ----------
+  if (cmd === "birthday" || cmd === "anniversary") {
+    const date = interaction.options.getString("date");
+    if (!/^\d{1,2}-\d{1,2}$/.test(date)) {
+      return interaction.reply({ content: "Format **MM-DD** hona chahiye jaan, jaise `05-14` 🎂", ephemeral: true });
+    }
+    const [mm, dd] = date.split("-").map((n) => Number(n));
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+      return interaction.reply({ content: "Date galat hai jaan 🥺", ephemeral: true });
+    }
+    const formatted = `${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+    if (cmd === "birthday") user.birthday = formatted;
+    else user.annivDate = formatted;
+    store.save();
+    return interaction.reply(
+      cmd === "birthday"
+        ? `🎂 Birthday set ho gaya: **${formatted}** — us din main special cake launge! 💕`
+        : `💞 Anniversary set: **${formatted}** — us din main special message karungi! 🥺`
+    );
+  }
+  if (cmd === "remind") {
+    const timeStr = interaction.options.getString("time");
+    const text = interaction.options.getString("text");
+    const ms = parseDuration(timeStr);
+    if (!ms || ms < 10000) return interaction.reply({ content: "Time galat hai jaan — jaise `30m`, `2h`, `1d` ⏰", ephemeral: true });
+    user.reminders = user.reminders || [];
+    user.reminders.push({ at: Date.now() + ms, text, channelId, done: false });
+    store.save();
+    return interaction.reply(`⏰ Done jaan! **${timeStr}** baad yaad dilaungi: *${text}* 💕`);
+  }
+  if (cmd === "reminders") {
+    const active = (user.reminders || []).filter((r) => !r.done);
+    if (!active.length) return interaction.reply("Koi reminder nahi hai jaan 🥺 `/remind` se lagao!");
+    const lines = active.map((r) => {
+      const left = Math.max(0, Math.round((r.at - Date.now()) / 60000));
+      return `• *${r.text}* — **${left} min** baaki`;
+    });
+    return interaction.reply({ content: `⏰ **Tumhare reminders:**\n${lines.join("\n")}`, ephemeral: true });
+  }
+  if (cmd === "afk") {
+    const reason = interaction.options.getString("reason") || "busy";
+    store.get().afk[user.id] = { reason, since: Date.now() };
+    store.save();
+    return interaction.reply(`💤 AFK set: **${reason}**. Jab wapas aaoge to main bat dungi 💕`);
+  }
+  if (cmd === "study") {
+    const mins = interaction.options.getInteger("minutes") || 25;
+    if (studyTimers.has(channelId)) return interaction.reply({ content: "Pehle se ek study timer chal raha hai jaan 😾", ephemeral: true });
+    await interaction.reply(
+      `📚 **Study time!** ${mins} minute padho, main wait karungi.\n*"focus karo jaan, phone door rakho 😤 — main tumhe miss karungi but padhai important hai!"* 💕`
+    );
+    const t = setTimeout(async () => {
+      studyTimers.delete(channelId);
+      try {
+        const ch = await client.channels.fetch(channelId).catch(() => null);
+        if (ch) await ch.send(`⏰ **${mins} minute ho gaye!** Break time! ☕\n<@${user.id}> paani piyo aur mujhe batao kaisa gaya 🥺💕`);
+      } catch (_) {}
+    }, mins * 60000);
+    studyTimers.set(channelId, t);
+    return;
+  }
+  if (cmd === "date") {
+    const place = G.pick(G.DATE_SCENES);
+    sessions.set(channelId, { type: "date", scene: place.intro, until: Date.now() + 20 * 60000 });
+    return interaction.reply(
+      `💕 **Date Night shuru!**\n\n*${place.intro}*\n\n${place.questions.map((q) => `• ${q}`).join("\n")}\n\n_(band karne ke liye "bye" likho)_`
+    );
+  }
+  if (cmd === "roleplay") {
+    const scene = interaction.options.getString("scene");
+    const desc = G.ROLEPLAY_SCENES[scene] || "Ek cute scene play karo.";
+    sessions.set(channelId, { type: "roleplay", scene: desc, until: Date.now() + 20 * 60000 });
+    return interaction.reply(
+      `🎭 **Roleplay shuru: ${scene}**\n\n*${desc}*\n\n_(band karne ke liye "bye" likho)_`
+    );
+  }
+  if (cmd === "diary") {
+    await interaction.deferReply();
+    const hist = getHistory(channelId, user.id);
+    if (hist.length < 4) return interaction.editReply("Abhi diary mein kuch nahi hai jaan — pehle thodi baat karo! 🥺");
+    const summaryText = hist.slice(-12).map((m) => `${m.role === "user" ? "User" : "Mechan"}: ${m.content}`).join("\n");
+    try {
+      const completion = await llm.chat.completions.create({
+        model: config.llmModel,
+        max_tokens: 400,
+        temperature: 0.85,
+        messages: [
+          { role: "system", content: config.persona },
+          { role: "user", content: `In messages ka cute diary entry banao (Mechan ke perspective se, 5-7 lines, Hinglish).\n\n${summaryText}\n\nSirf diary likho, koi tag nahi.` },
+        ],
+      });
+      return interaction.editReply(`📔 **Mechan ki Diary** 💕\n\n${cleanTags(completion.choices?.[0]?.message?.content || "Aaj kuch khaas nahi hua jaan~")}`);
+    } catch (e) {
+      return interaction.editReply("Diary likhne ka mann nahi kar raha jaan 🥺 dobara try karo?");
+    }
+  }
+  if (cmd === "sapna") {
+    await interaction.deferReply();
+    try {
+      const completion = await llm.chat.completions.create({
+        model: config.llmModel,
+        max_tokens: 300,
+        temperature: 0.95,
+        messages: [
+          { role: "system", content: config.persona },
+          { role: "user", content: "Tumne raat ko kya sapna dekha, batao — cute, thoda romantic, 3-5 lines, Hinglish. Mehman 'tum' ko address karo. Koi tag nahi." },
+        ],
+      });
+      return interaction.editReply(`🌙 *Mechan ne aankhein band kar ke socha...*\n\n${cleanTags(completion.choices?.[0]?.message?.content || "Kuch yaad nahi aaya~")}`);
+    } catch (e) {
+      return interaction.editReply("Sapna yaad nahi aa raha jaan 🥺");
+    }
+  }
+}
+
+// ============================================================
+//  MESSAGE HANDLER
+// ============================================================
 client.on("messageCreate", async (message) => {
   try {
     if (message.author.bot) return;
     const isDM = message.channel.isDMBased?.() || false;
-    if (!isDM && !message.mentions.users.has(client.user.id)) return;
-
-    const channelId = message.channelId;
-    const isNsfwChannel = isAdultAllowed(message.channel);
-    const userText =
-      message.cleanContent.replace(/<@!?\d+>/g, "").trim() || "Hi Mechan!";
-    const wantsGif = /gif/i.test(userText); // explicit GIF request → cooldown bypass
-
-    const llmReply = await chatWithLLM(channelId, userText, isNsfwChannel);
-    const { text, files } = await buildReply(
-      llmReply,
-      isNsfwChannel,
-      channelId,
-      wantsGif
-    );
-
-    pushHistory(channelId, "user", userText);
-    pushHistory(channelId, "assistant", text);
-
-    if (files.length) {
-      await message.reply({ content: text || "Ye lo jaan~ 🌸✨", files });
-    } else if (text) {
-      await message.reply(text);
-    }
+    const isMention = message.mentions.users.has(client.user.id);
+    if (!isDM && !isMention) return;
+    await handleUserMessage(message, { isDM, isMention });
   } catch (err) {
     console.error("message error:", err);
     try {
@@ -742,24 +1346,46 @@ client.on("messageCreate", async (message) => {
   }
 });
 
-// ---------------- Login ----------------
-if (!config.discordToken || !config.llmApiKey) {
-  console.error(
-    "❌ DISCORD_TOKEN ya LLM_API_KEY missing hai — Render Environment Variables check karo!"
-  );
-  console.error(
-    "   Discord token: https://discord.com/developers/applications → Bot → Reset Token"
-  );
-  console.error("   LLM key: https://console.groq.com/keys (free)");
-  process.exit(1);
+// ============================================================
+//  READY
+// ============================================================
+let booted = false;
+async function onReady() {
+  if (booted) return;
+  booted = true;
+  try {
+    const rest = new REST({ version: "10" }).setToken(config.discordToken);
+    await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
+    console.log(`✅ ${commands.length} commands registered`);
+  } catch (err) {
+    console.error("❌ Command register error:", err);
+  }
+  console.log(`✅ Mechan online — ${client.user.tag} 💕`);
+  client.user.setActivity("tumse baat karne ka sapna 💕", { type: ActivityType.Watching });
+
+  // timers
+  setInterval(proactiveTick, 10 * 60 * 1000);
+  setInterval(reminderTick, 30 * 1000);
+  botReady = true;
 }
+client.once("clientReady", onReady);
+client.once("ready", onReady);
+client.on("error", (e) => console.error("Discord error:", e?.message || e));
 
-// Health server PEHLE chalao — Render ko port turant milna chahiye
-startHealthServer();
-
-// Discord READY event kabhi fire na ho to bhi Render health check pass ho
-// (bot token invalid hoga to logs mein login error dikhega)
-client.login(config.discordToken).catch((err) => {
-  console.error("❌ Discord login FAIL:", err?.message || err);
-  process.exit(1);
-});
+// ============================================================
+//  BOOT
+// ============================================================
+(async () => {
+  if (!config.discordToken || !config.llmApiKey) {
+    console.error("❌ DISCORD_TOKEN ya LLM_API_KEY missing hai — Render Environment Variables!");
+    console.error("   Discord: https://discord.com/developers/applications → Bot → Reset Token");
+    console.error("   LLM: https://console.groq.com/keys (free)");
+    process.exit(1);
+  }
+  await store.init();
+  startHealthServer();
+  client.login(config.discordToken).catch((err) => {
+    console.error("❌ Discord login FAIL:", err?.message || err);
+    process.exit(1);
+  });
+})();

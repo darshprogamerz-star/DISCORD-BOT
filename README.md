@@ -1,151 +1,190 @@
-# Mechan 💕 — Discord Bot (Render Ready)
+# Mechan 💕 — Discord Bot (v2, sab free)
 
-Anime waifu companion bot — Hinglish/Hindi/English chat, anime pics & GIFs,
-18+ gated channels, slash commands, per-channel memory.
+Anime waifu girlfriend bot — Hinglish/Hindi/English chat, **voice messages**,
+images/GIFs, **games**, **hearts + levels + shop**, mood system, reminders,
+date night, roleplay, diary, 18+ gated channels.
+
+**52 slash commands • 0 paid API • Render ready**
 
 ---
 
-## 🔑 Environment Variables (pura list)
+## ✨ Features
 
-Tumhare purane Railway deployment mein bas **itne hi variables** the — config.js
-ke `process.env` se confirm kiya hai. Iske alawa kuch nahi tha.
+### 💬 Chat
+- Mention karo ya DM karo — Mechan reply karti hai (Hindi/Hinglish/English auto-detect)
+- **Per-user memory** — 2 log ek channel mein hain to conversations mix nahi hoti
+- **Long-term facts** — "mera naam Rahul hai", "mujhe biryani pasand hai" → Mechan permanently yaad rakhti hai
+- **Message splitting** — long replies 2-3 parts mein aati hain (koi crash nahi)
+- **Typing indicator** — "Mechan typing..." dikhta hai, dead nahi lagta
+- **Rate limit** — spam par politely rok deti hai
+- `/reset` — memory clear
 
-### Zaroori (bot inke bina start nahi hoga)
+### 🎭 Personality (insaan jaisi)
+- **7 moods** — happy, sleepy, jealous, clingy, playful, shy, angry (25 min tak rehta hai)
+- **Time-aware** — subah happy, raat ko sleepy/soft tone
+- **Rudeness react** — gaali do to sach mein upset ho jaati hai, hearts kam
+- **Jealousy trigger** — "ex girlfriend" ka zikr → possessive drama 😤
+- **Outfits** — hoodie/maid/kimono/bunny/dress (shop se kharido)
+- **Proactive messages** — koi 2+ ghante se nahi aaya → "kahan ho? 🥺"
+- `/diary` — pichhli baaton ki cute diary
+- `/sapna` — Mechan apna sapna sunati hai
 
-| Variable | Kahan se milega | Example |
+### 🎤 Voice (BILKUL FREE)
+- **Voice message sunna** — tum voice bhejo, Mechan samajh ke reply kare (Groq Whisper free)
+- **Voice reply** — Mechan apni awaaz mein bhi bolti hai (Google TTS free, no key)
+- `/voice on|off` — apne liye band/chalu karo
+- `VOICE_REPLY_CHANCE` se control karo kitna %
+
+### 🖼️ Images & GIFs
+- `/waifu` — SFW + 18+ pics, 16 categories (channel gated)
+- `/gif` — emotion ke hisaab se GIF (nekos.best)
+- `/gifsearch` — free Tenor key se actual search
+- **Next 🔄 button** — ek hi pic repeat nahi hoti
+- Sources: waifu.im, nekos.best, nekos.moe, waifu.pics, nekos.life (multi-fallback)
+
+### 🎲 Games
+`/8ball` `/truth` `/dare` `/truthordare` `/wouldyourather` `/neverhaveiever`
+`/ship` `/trivia` (buttons) `/animeguess` (buttons)
+
+### ❤️ Economy & Relationship
+- Chat/daily se **hearts** kamao, **XP** se level badhao
+- `/daily` — streak bonus (50 + streak×5 ❤️)
+- `/daily` `/balance` `/profile` — full card
+- `/shop` `/buy` — outfits kharido
+- `/propose` — **Level 10 + 300 ❤️** → Mechan permanently tumhari GF 💍
+- `/birthday` `/anniversary` — us din Mechan special celebrate karegi
+
+### 🤗 Actions (GIF ke saath)
+`/hug` `/pat` `/kiss` `/slap` `/bonk` `/cuddle` `/poke` `/tickle` `/bite`
+`/highfive` `/handhold` `/wave` `/dance` `/cry` `/laugh`
+
+### 🎭 Immersive
+- `/date` — 20 min date night, Mechan khud scene chalati hai
+- `/roleplay` — cafe / college / hospital / fantasy / maid
+- `/study` — pomodoro timer, break pe Mechan motivate karti hai
+
+### 🛠️ Utility
+`/remind` (30m, 2h, 1d) `/reminders` `/afk` `/stats` `/help` `/voice` `/autoreact`
+
+---
+
+## 🔑 Environment Variables
+
+### Zaroori (2)
+
+| Variable | Kahan se | Free? |
 |---|---|---|
-| `DISCORD_TOKEN` | [Discord Developer Portal](https://discord.com/developers/applications) → tumhara App → **Bot** → *Reset Token* → copy | `MTQx...` (long string) |
-| `LLM_API_KEY` | [Groq Console](https://console.groq.com/keys) — **free** (default provider Groq hai) | `gsk_...` |
+| `DISCORD_TOKEN` | Developer Portal → Bot → Reset Token | ✅ |
+| `LLM_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) | ✅ free tier |
 
-> ⚠️ **Railway ka purana token wapas se use nahi hoga? Ho sakta hai ho jaye** — agar
-> tumne token reset nahi kiya hai to wahi `DISCORD_TOKEN` chalega. Bhool gaye ho to
-> Developer Portal se naya banao. Purana Railway variable sirf tumhare Railway
-> dashboard mein tha — trial khatam hone par wo dikhna band ho gaya, isliye yahan
-> list code se hi nikali gayi hai (code hi final source of truth hai).
-
-### Optional (na do to neeche wale default chalenge)
+### Optional (sab default ke saath aate hain)
 
 | Variable | Default | Kaam |
 |---|---|---|
-| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | LLM API ka endpoint (OpenAI/OpenRouter/Ollama bhi chalega) |
-| `LLM_MODEL` | `openai/gpt-oss-120b` | Model name |
-| `NSFW_CHANNEL_NAMES` | `18plus` | Kaunse channel naam 18+ mode mein (comma separated) |
-| `NSFW_CHANNEL_IDS` | *(khaali)* | Channel IDs se 18+ mode (naam se zyada reliable) |
-| `PORT` | Render khud deta hai | **Set mat karo** — Render automatically inject karta hai |
-
-### Variable ke values (copy-paste)
-
-```
-DISCORD_TOKEN = <Discord Developer Portal se>
-LLM_API_KEY   = <console.groq.com/keys se, free>
-LLM_BASE_URL  = https://api.groq.com/openai/v1
-LLM_MODEL     = openai/gpt-oss-120b
-NSFW_CHANNEL_NAMES = 18plus
-NSFW_CHANNEL_IDS   =
-```
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | LLM endpoint |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Chat model |
+| `LLM_VISION_MODEL` | `meta-llama/llama-4-scout-17b-16e-instruct` | Image samajhne ke liye |
+| `LLM_MAX_TOKENS` | `600` | Reply length |
+| `VOICE_ENABLED` | `true` | Voice on/off |
+| `TTS_LANG` | `hi` | `hi` ya `en` |
+| `VOICE_REPLY_CHANCE` | `0.15` | Kitne % voice reply |
+| `TENOR_API_KEY` | *(khaali)* | `/gifsearch` ke liye free key (optional) |
+| `NSFW_CHANNEL_NAMES` | `18plus` | 18+ channels (naam) |
+| `NSFW_CHANNEL_IDS` | *(khaali)* | 18+ channels (ID) |
+| `AUTO_REACT_CHANCE` | `0.15` | Auto emoji react % |
+| `PROACTIVE_CHANCE` | `0.3` | Miss-you messages % |
+| `PROACTIVE_CHANNEL_ID` | *(khaali)* | Proactive messages kahan |
+| `MAX_REPLIES_PER_MINUTE` | `8` | Spam protection |
+| `DATA_DIR` | `./data` | Storage folder |
+| `DATA_JSON_URL` | *(khaali)* | Optional remote JSON restore |
+| `PORT` | Render deta hai | **Set mat karo** |
 
 ---
 
-## 🚀 Render par deploy — 2 tareeke
+## 🚀 Render deploy
 
-### Tareeka 1: Blueprint (sabse aasan, recommended)
+### Blueprint (recommended)
 
-Repo mein `render.yaml` already ready hai.
-
-1. [render.com](https://dashboard.render.com) par login karo (GitHub se).
-2. **New +** → **Blueprint**.
-3. Repo `darshprogamerz-star/DISCORD-BOT` select karo → branch **`main`**.
-   > ⚠️ `render.yaml` `main` branch par hona chahiye. Agar abhi ye branch
-   > `arena/...` par hai to pehle PR merge karo (neeche dekho).
-4. Render file padh lega, phir **`DISCORD_TOKEN`** aur **`LLM_API_KEY`** puchhega —
-   values daalo → **Apply**.
-5. Deploy hone do (2-4 min). Logs mein dikhega:
+1. [dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint**
+2. Repo `darshprogamerz-star/DISCORD-BOT` → branch **`main`**
+3. Render `DISCORD_TOKEN` + `LLM_API_KEY` puchhega → daalo → **Apply**
+4. Logs mein dikhega:
    ```
-   🌐 Health server chalu — port 10000 par (Render OK)
-   ✅ Mechan online hai — Mechan#1234 💕
+   🗃️ storage: local file se load hua
+   🌐 Health server — port 10000
+   ✅ 52 commands registered
+   ✅ Mechan online — Mechan#1234 💕
    ```
 
-### Tareeka 2: Manual Web Service
+### Manual
 
-1. **New +** → **Web Service** → repo select karo.
-2. Settings:
-
-   | Field | Value |
-   |---|---|
-   | Name | `mechan-discord-bot` |
-   | Language | `Node` |
-   | Branch | `main` |
-   | Build Command | `npm install --omit=dev` |
-   | Start Command | `node bot.js` |
-   | Instance Type | **Free** |
-   | Health Check Path | `/healthz` |
-
-3. **Environment Variables** → `DISCORD_TOKEN`, `LLM_API_KEY` (aur chaaho to
-   optional wale) add karo.
-4. **Create Web Service** → deploy.
-
-> ⚠️ **Background Worker mat banao** — Render ne free background worker band kar
-> diya hai (paid hai). Web Service hi banao; bot.js ke andar chhota HTTP health
-> server already hai jo Render ke liye port kholta hai.
+| Field | Value |
+|---|---|
+| Type | **Web Service** (Background Worker nahi — free nahi hai) |
+| Language | Node |
+| Build Command | `npm install --omit=dev` |
+| Start Command | `node bot.js` |
+| Instance | **Free** |
+| Health Check Path | `/healthz` |
 
 ---
 
-## 😴 Free plan ka sleep problem (IMPORTANT)
+## 😴 Free plan sleep — UptimeRobot se fix
 
-Render ka free Web Service **15 minute bina traffic ke so jaata hai**. Bot ka
-Discord connection outbound hota hai, isliye Render usko traffic nahi ginta —
-matlab bot so sakta hai aur tab tak messages ka reply nahi aayega.
+Render free service **15 min idle** par so jaati hai. Discord connection outbound
+hai, Render usko traffic nahi ginta → bot so sakta hai.
 
-**Fix — UptimeRobot se jagte rakho (free):**
+1. Render se URL copy: `https://mechan-discord-bot.onrender.com`
+2. [uptimerobot.com](https://uptimerobot.com) → free account
+3. **+ Add New Monitor** → **HTTP(s)** → URL `https://.../healthz` → **5 min**
+4. Done — bot 24/7 jagta rahega
 
-1. Deploy ke baad Render se apna URL copy karo:
-   `https://mechan-discord-bot.onrender.com`
-2. [uptimerobot.com](https://uptimerobot.com) par free account banao.
-3. **+ Add New Monitor**:
-   - Monitor Type: **HTTP(s)**
-   - URL: `https://mechan-discord-bot.onrender.com/healthz`
-   - Interval: **5 minutes**
-4. Save. Ab bot 24/7 online rahega.
-
-> `/healthz` hamesha `200` deta hai (deploy ke waqt bhi), isliye Render ka health
-> check bhi pass hota hai. `/ready` tabhi `200` deta hai jab Discord connect ho
-> chuka ho — debugging ke liye.
-
-Free plan ke aur limits: mahine ke 750 instance-hours (ek service ke liye kaafi
-hai), aur Render kabhi-kabhi service restart kar sakta hai — normal hai.
+Endpoints:
+- `/healthz` — hamesha `200` (health check + UptimeRobot)
+- `/ready` — `200` sirf jab Discord connect ho
+- `/` — "Mechan is alive 💕"
 
 ---
 
-## 🎮 Discord setup checklist
+## 🎮 Discord setup
 
-Bot ko server mein add karne se pehle:
-
-1. [Developer Portal](https://discord.com/developers/applications) → **Bot**:
-   - ✅ **Message Content Intent** ON karo (warna mention par reply nahi hoga)
-   - ✅ **Server Members Intent** optional hai, is bot ko nahi chahiye
+1. Developer Portal → **Bot** → ✅ **Message Content Intent** ON
+   *(iski zarurat hai — warna mention par reply nahi hoga)*
 2. **OAuth2 → URL Generator**:
    - Scopes: `bot`, `applications.commands`
-   - Bot Permissions: `Send Messages`, `Embed Links`, `Attach Files`, `Read Message History`
-   - Generated URL se bot ko server mein invite karo.
-3. Server mein `#18plus` naam ka channel banao (ya `NSFW_CHANNEL_IDS` mein ID daalo).
-
-Slash commands (`/chat`, `/reset`, `/mode`, `/gif`, `/waifu`) bot start hote hi
-automatically register ho jaate hain (global — Discord mein dikhne mein ~1 ghanta
-lag sakta hai, DM mein turant).
+   - Permissions: Send Messages, Attach Files, Embed Links, Read Message History, Add Reactions
+3. `#18plus` channel banao (ya `NSFW_CHANNEL_IDS` set karo)
+4. Slash commands start pe auto-register hote hain
+   (global commands ko Discord par dikhne mein ~1 ghanta lag sakta hai)
 
 ---
 
-## 💻 Local par test karna
+## 💻 Local test
 
 ```bash
 npm install
-cp .env.example .env        # phir .env mein tokens daalo
-node --env-file=.env bot.js # ya: npm start (agar .env loader ho)
+cp .env.example .env          # tokens daalo
+node --env-file=.env bot.js
 ```
 
-`.env` file `.gitignore` mein hai — GitHub par kabhi nahi jaayegi.
+Health: `http://localhost:3000/healthz`
 
-Health check: browser mein `http://localhost:3000/healthz`.
+---
+
+## 🩺 Troubleshooting
+
+| Log | Fix |
+|---|---|
+| `DISCORD_TOKEN ya LLM_API_KEY missing` | Render → Environment mein add karo → redeploy |
+| `Discord login FAIL: invalid token` | Developer Portal se naya token |
+| `Command register error: Missing Access` | Invite mein `applications.commands` scope chhut gaya |
+| Mention par reply nahi | **Message Content Intent** ON karo |
+| Voice reply nahi aa rahi | `/voice on` karo, ya `VOICE_REPLY_CHANCE` badhao |
+| Image / GIF nahi aa rahi | Free image APIs kabhi down hote hain — logs mein `fetch failed` dekho, bot crash nahi hoga |
+| `/gifsearch` nahi chalta | `TENOR_API_KEY` add karo (free) — bina key `/gif` chalta hai |
+| Bot thodi der baad offline | UptimeRobot setup karo (upar) |
+| Levels/hearts reset ho gaye | Render ka disk ephemeral hai — `DATA_DIR` + remote backup dekho |
+| `LLM 429` | Groq free limit — thodi der baad, ya `LLM_MODEL` badlo |
 
 ---
 
@@ -153,33 +192,36 @@ Health check: browser mein `http://localhost:3000/healthz`.
 
 | File | Kaam |
 |---|---|
-| `bot.js` | Poora bot — chat, images, GIFs, commands, health server |
-| `config.js` | Settings + Mechan ki persona |
-| `render.yaml` | Render Blueprint (one-click deploy) |
-| `.env.example` | Saare variables ki list + examples |
-| `.node-version` | Render par Node 22 pin karta hai |
-| `railway.json` | Purana Railway config (chhod diya, koi harm nahi) |
+| `bot.js` | Main bot — handlers, commands, health server |
+| `lib/store.js` | Persistent storage (users, levels, memory) |
+| `lib/personality.js` | Mood, time, facts, jealousy, rudeness, prompts |
+| `lib/media.js` | Image/GIF sources (sab free) |
+| `lib/voice.js` | Google TTS (free) + Groq Whisper STT |
+| `lib/games.js` | 8ball, truth/dare, ship, trivia, anime, date scenes |
+| `config.js` | Settings + Mechan persona |
+| `render.yaml` | Render Blueprint |
+| `.env.example` | Saare variables |
+| `.node-version` | Node 22 pin |
 
 ---
 
-## 🩺 Troubleshooting
+## ⚠️ Data persistence note
 
-| Log mein kya dikhe | Matlab / Fix |
-|---|---|
-| `DISCORD_TOKEN ya LLM_API_KEY missing` | Render → Environment mein variables add karo, phir **Manual Deploy → Clear build cache & deploy** |
-| `Discord login FAIL: An invalid token was provided` | Token galat/reset ho gaya — Developer Portal se naya token |
-| `Discord login FAIL` + `TOKEN_INVALID` | Wahi upar wala — naya token daalo |
-| `Command register error: Missing Access` | Bot invite karte waqt `applications.commands` scope chhoot gaya — naya invite link banao |
-| Bot online hai par mention par reply nahi | **Message Content Intent** ON nahi hai → Developer Portal → Bot → toggle ON → redeploy |
-| Deploy fail: `Port scan timeout` / no open ports | `node bot.js` start command check karo; bot.js health server PORT par bind karta hai — `PORT` variable manually set mat karo |
-| Bot thodi der baad offline | Free plan sleep — UptimeRobot setup karo (upar dekho) |
-| Images nahi aa rahi | waifu.im / nekos.moe kabhi-kabhi down hote hain — logs mein `error` dekho, koi crash nahi hoga |
-| `LLM 429 / rate limit` | Groq free tier limit — thodi der baad try karo ya `LLM_MODEL` badlo |
+Render ka filesystem **ephemeral** hai — redeploy/restart pe `data/mechan.json`
+gayab ho sakta hai (users, levels, hearts, facts reset).
+
+**Options:**
+- **Free:** GitHub Gist (secret) mein periodic backup + `DATA_JSON_URL` se restore
+- **Free:** Supabase/Neon Postgres + chhota adapter (bolo to bana doonga)
+- **Paid:** Render persistent disk attach karo (`DATA_DIR=/data`)
+
+Abhi setup local JSON par chalta hai — bot kaam karega, bas restart pe naye
+users se start ho sakta hai.
 
 ---
 
 ## 🔒 Security
 
-- `.env` aur `node_modules` `.gitignore` mein hain — tokens kabhi repo mein nahi jaayenge.
-- Token kisi ko bhi dikha diya ho to Developer Portal se **Reset** kar dena.
-- `render.yaml` mein secrets `sync: false` hain — values sirf Render dashboard mein rehti hain.
+- `.env`, `node_modules`, `data/` `.gitignore` mein
+- `render.yaml` mein secrets `sync: false` (values sirf dashboard mein)
+- Token leak ho gaya to Developer Portal se **Reset** karo

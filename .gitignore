@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# NOTE: lib/ yahan intentionally nahi ignore — is repo mein lib/ bot code hai
 lib64/
 parts/
 sdist/
@@ -227,3 +227,6 @@ pnpm-debug.log*
 .env.*.local
 *.log
 .DS_Store
+
+# Mechan bot data (ephemeral on Render)
+data/

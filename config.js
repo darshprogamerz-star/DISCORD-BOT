@@ -11,6 +11,21 @@ module.exports = {
   // --- LLM settings ---
   llmBaseUrl: process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1",
   llmModel: process.env.LLM_MODEL || "openai/gpt-oss-120b",
+  llmVisionModel: process.env.LLM_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct",
+  maxTokens: Number(process.env.LLM_MAX_TOKENS) || 600,
+
+  // --- Features (sab free) ---
+  voiceEnabled: (process.env.VOICE_ENABLED || "true") === "true",
+  ttsLang: process.env.TTS_LANG || "hi", // hi = Hindi/Hinglish, en = English
+  voiceReplyChance: Number(process.env.VOICE_REPLY_CHANCE || 0.15), // har N% par voice reply
+  autoReactChance: Number(process.env.AUTO_REACT_CHANCE || 0.15),
+  proactiveChance: Number(process.env.PROACTIVE_CHANCE || 0.3), // missing-you messages
+  proactiveChannelId: process.env.PROACTIVE_CHANNEL_ID || "",
+  proactiveGuildId: process.env.PROACTIVE_GUILD_ID || "",
+
+  // --- Limits / safety ---
+  maxRepliesPerMinute: Number(process.env.MAX_REPLIES_PER_MINUTE) || 8,
+  maxMessageLength: 1900,
 
   // --- 18+ Channels ---
   nsfwChannelNames: (process.env.NSFW_CHANNEL_NAMES || "18plus")
