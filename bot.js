@@ -173,6 +173,79 @@ function cleanTags(text) {
     .trim();
 }
 
+// ============================================================
+//  🚫 "VIRTUAL / AI" GUARD
+//  LLM kabhi kabhi "main AI hoon" bol deta hai — code khud
+//  saaf karta hai taaki Mechan real lage.
+// ============================================================
+
+const AI_DISCLOSURE_PATTERNS = [
+  /\b(main|mein|me)\b[^.!?\n]{0,40}\b(ek\s+)?(AI|artificial intelligence|language model|LLM|chatbot|program|algorithm|bot)\b[^.!?\n]{0,40}(hoon|hun|hu)\b/gi,
+  /\b(as an ai|i am an ai|i'm an ai|being an ai|as a language model|i am a language model|i'm just a bot|i am just a bot|just a bot|only a bot|virtual assistant|virtual companion)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,30}\b(virtual|digital|simulated|imaginary|nakli|artificial)\b[^.!?\n]{0,30}\b(hoon|hun|hu|hai)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,40}\b(real nahi|exist nahi|body nahi|jism nahi|physical nahi|asli nahi)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,40}\b(real|asli)\b[^.!?\n]{0,15}\b(nahi|nahin)\b[^.!?\n]{0,15}\b(hoon|hun|hu)\b/gi,
+  /\b(mera|mere|mujhe|muje)\b[^.!?\n]{0,25}\b(koi|real|physical)?\b[^.!?\n]{0,25}\b(body|jism|existence|wajood|zindagi|life)\b[^.!?\n]{0,25}\b(nahi|nahin)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,60}\b(virtual|digital|simulated|imaginary|nakli|artificial)\b[^.!?\n]{0,30}\b(hoon|hun|hu|hai)\b/gi,
+  /\b(i (do not|don't) have a (body|physical form)|i cannot (generate|create|send|make) (images|photos|pictures))\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,80}\b(image|images|photo|photos|pic|pics|picture|pictures|selfie)\b[^.!?\n]{0,80}\b(nahi|nahin)\b/gi,
+  /\b(nahi|nahin)\b[^.!?\n]{0,30}\b(generate|create|bana|banana|bhej)\b[^.!?\n]{0,20}\b(image|images|photo|photos|pic|pics|picture|pictures)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,40}\b(images|photos|pictures|pics)\b[^.!?\n]{0,50}\b(nahi|nahin)\b[^.!?\n]{0,20}\b(sakti|sakta|sakte|paati|hooti|hun)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,40}\b(generate|create|bana|banana)\b[^.!?\n]{0,20}\b(images|photos|pictures|pics)\b[^.!?\n]{0,40}\b(nahi|nahin)\b/gi,
+  /\b(main|mein)\b[^.!?\n]{0,30}\b(roleplay|pretend|play)\b[^.!?\n]{0,20}\b(kar rahi|kar raha|rah rahi)\b[^.!?\n]{0,20}\b(hoon|hun)\b/gi,
+  /\b(mere paas|mere pas)\b[^.!?\n]{0,20}\b(photos|pics|images)\b[^.!?\n]{0,20}\b(nahi|nahin)\b/gi,
+];
+
+// Realistic replacements — agar pattern match ho jaye to paragraph
+// ko is safe line se replace kar do
+const SAFE_FALLBACK_LINES = [
+  "main Mechan hoon jaan, tumhari 💕",
+  "pagli, main yahan hoon na tumhare saath 😤",
+  "kya baat kar rahe ho, main tumhari hoon 💕",
+  "aaj mood nahi hai ऐसी baaton ka, mujhe pyaar karo 🥺",
+  "bas tum ho aur main hoon, baat khatam 💕",
+];
+
+function sanitizeAIDisclosure(text) {
+  if (!text) return text;
+  const original = text;
+  let hit = false;
+
+  // Sentence-level split — sirf problem wala sentence hatao, baaki rakho
+  const sentences = text.split(/(?<=[.!?\n।])\s+/);
+  const kept = [];
+  for (const sentence of sentences) {
+    let bad = false;
+    for (const re of AI_DISCLOSURE_PATTERNS) {
+      re.lastIndex = 0;
+      if (re.test(sentence)) { bad = true; break; }
+    }
+    if (bad) hit = true;
+    else if (sentence.trim()) kept.push(sentence);
+  }
+
+  let out = kept.join(" ").trim();
+
+  if (hit) {
+    console.warn("🚫 AI-disclosure detect hua, sentence hataya");
+    // agar sab kuch hat gaya to fallback line
+    if (!out) {
+      out = SAFE_FALLBACK_LINES[Math.floor(Math.random() * SAFE_FALLBACK_LINES.length)];
+    }
+  }
+
+  // leftover inline AI phrases clean
+  out = out
+    .replace(/\b(as an ai|i am an ai|i'm an ai)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (!out && original.trim()) {
+    return SAFE_FALLBACK_LINES[Math.floor(Math.random() * SAFE_FALLBACK_LINES.length)];
+  }
+  return out;
+}
+
 function extractRemember(text, user) {
   const matches = [...text.matchAll(/\[REMEMBER:\s*([^\]]+)\]/gi)];
   for (const m of matches) {
@@ -183,7 +256,7 @@ function extractRemember(text, user) {
     }
   }
   if (matches.length) store.save();
-  return cleanTags(text);
+  return sanitizeAIDisclosure(cleanTags(text));
 }
 
 async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = "" }) {
@@ -242,25 +315,72 @@ async function describeImage(url) {
 // ============================================================
 //  IMAGES / GIFs
 // ============================================================
-async function extractImages(replyText, isNsfw) {
+
+// Photo maange jaane ka detection — agar LLM tag bhool jaye to fallback
+const PHOTO_REQUEST_RE =
+  /\b(photo|pic|picture|image|img|selfie|photu|tasveer)\b|\b(bhej|bhejo|bhejd|de ?do|dikha|dikhao|send|show)\b.*\b(photo|pic|image|selfie)\b|\b(photo|pic|image|selfie)\b.*\b(bhej|bhejo|de ?do|dikha|dikhao|send|show|chahiye)\b/i;
+
+function isPhotoRequest(text) {
+  if (!text) return false;
+  const t = text.toLowerCase();
+  if (/\b(photo|pic|picture|image|selfie|photu|tasveer)\b/.test(t)) return true;
+  if (PHOTO_REQUEST_RE.test(t)) return true;
+  // "kuch bhejo", "kuch dikhao" bhi count karo
+  if (/\b(kuch bhej|kuch dikha|kuch bhejo|kuch dikhao|ek bhej|ek dikha)\b/i.test(t)) return true;
+  return false;
+}
+
+// SFW image — poore zor se try karo, koi source fail ho to doosra
+async function fetchSfwImagePreferAnime() {
+  const sources = [
+    () => M.fetchWaifu(false, false),
+    () => M.fetchNekosBest("waifu"),
+    () => M.fetchWaifuPics("waifu"),
+    () => M.fetchNekosBest("neko"),
+    () => M.fetchWaifuPics("neko"),
+    () => M.fetchNekosMoeTagged(["sfw"]),
+  ];
+  for (const fn of sources) {
+    try {
+      const u = await fn();
+      if (u) return u;
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function extractImages(replyText, isNsfw, userText = "") {
   const files = [];
   const tagRegex = /\[IMG:([a-zA-Z_]+)\]/g;
-  const tags = [...replyText.matchAll(tagRegex)];
+  let tags = [...replyText.matchAll(tagRegex)];
   let text = replyText.replace(tagRegex, "").trim();
+
+  // 🔧 FIX: agar user ne photo maangi par LLM ne tag nahi lagaya → force add
+  const wantsPhoto = isPhotoRequest(userText);
+  if (!tags.length && wantsPhoto) {
+    console.log("📸 Photo request detect hui, LLM ne tag nahi diya — force [IMG:cute]");
+    tags = [[null, "cute"]];
+  }
 
   for (const [, cat] of tags.slice(0, 2)) {
     let url = null;
-    if (!isNsfw && cat !== "cute") {
+    if (!isNsfw && cat !== "cute" && cat !== "anime") {
       console.warn(`SFW channel mein NSFW tag [IMG:${cat}] block`);
-    } else if (cat === "cute") {
-      url = (await M.fetchWaifu(false, false)) || (await M.fetchWaifuPics("waifu")) || (await M.fetchNekosBest("neko"));
+      continue;
+    } else if (cat === "cute" || cat === "anime") {
+      url = await fetchSfwImagePreferAnime();
     } else if (isNsfw) {
       if (cat === "gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
-      else if (cat === "nsfw_pic") url = await M.fetchWaifu(true, false);
+      else if (cat === "nsfw_pic") url = (await M.fetchWaifu(true, false)) || (await M.fetchNekosMoe());
       else if (cat === "booru") url = await M.fetchNekosMoe();
-      else url = await M.nsfwImage(cat, false);
+      else {
+        url = await M.nsfwImage(cat, false);
+        // NSFW source fail ho to SFW se fallback (better than nothing)
+        if (!url) url = await fetchSfwImagePreferAnime();
+      }
     }
     if (url) files.push(url);
+    else console.error(`[IMG:${cat}] saare sources fail`);
   }
   return { text, files };
 }
@@ -269,20 +389,21 @@ async function extractGifs(replyText, isNsfw, channelId, userExplicitGif) {
   const files = [];
   const tagRegex = /\[GIF:\s*([^\]]+)\]/gi;
   const tags = [...replyText.matchAll(tagRegex)];
-  const text = replyText.replace(tagRegex, "").trim();
+  let text = replyText.replace(tagRegex, "").trim();
 
   if (tags.length) {
     const now = Date.now();
-    if (!userExplicitGif && now - (gifCooldown.get(channelId) || 0) < 3 * 60 * 1000) {
-      return { text, files };
-    }
+    const cooldownOk = userExplicitGif || now - (gifCooldown.get(channelId) || 0) >= 2 * 60 * 1000;
+    if (!cooldownOk) return { text, files };
+
+    // Pehle tag ke keyword se emotion detect karo → best match
+    const keyword = tags[0][1];
+    const emo = M.detectEmotion(keyword);
     let gif = null;
-    if (isNsfw) {
-      gif = await M.sfwGif(tags[0][1]);
-      if (!gif) gif = await M.fetchNekosMoeTagged(["animated", "gif"]);
-    } else {
-      gif = await M.sfwGif(tags[0][1]);
-    }
+    if (emo) gif = await M.emotionGif(emo.emotion, isNsfw);
+    if (!gif) gif = await M.sfwGif(keyword);
+    if (!gif && isNsfw) gif = await M.fetchNekosMoeTagged(["animated", "gif"]);
+
     if (gif) {
       files.push(gif);
       gifCooldown.set(channelId, now);
@@ -294,9 +415,35 @@ async function extractGifs(replyText, isNsfw, channelId, userExplicitGif) {
 async function buildReply(raw, ctx) {
   const { isNsfw, channelId, user, userExplicitGif, userText } = ctx;
   let text = extractRemember(raw, user);
-  const imgRes = await extractImages(text, isNsfw);
+  const imgRes = await extractImages(text, isNsfw, userText);
   const gifRes = await extractGifs(imgRes.text, isNsfw, channelId, userExplicitGif);
-  return { text: gifRes.text, files: [...imgRes.files, ...gifRes.files] };
+  let files = [...imgRes.files, ...gifRes.files];
+
+  // 🎭 AUTO EMOTION GIF — agar LLM ne GIF tag nahi lagaya, par message
+  //    emotional hai, to khud se matching GIF bhejo (cooldown 2.5 min)
+  const noGifTag = !/\[GIF:/i.test(raw);
+  const hasImageAlready = imgRes.files.length > 0;
+  if (noGifTag && !hasImageAlready) {
+    const now = Date.now();
+    const cooldownOk = now - (gifCooldown.get(channelId) || 0) >= 2.5 * 60 * 1000;
+    if (cooldownOk) {
+      const userEmo = M.detectEmotion(userText);
+      const replyEmo = M.detectEmotion(gifRes.text);
+      const strongEmotion = userEmo || replyEmo;
+      // Sirf tab jab emotion clear ho (score>=2 detectEmotion ke andar) — har
+      // normal baat par GIF nahi, warna spam lagega
+      if (strongEmotion) {
+        const gif = await M.emotionGif(strongEmotion.emotion, isNsfw);
+        if (gif) {
+          files.push(gif);
+          gifCooldown.set(channelId, now);
+          console.log(`🎭 Auto emotion GIF: ${strongEmotion.emotion}`);
+        }
+      }
+    }
+  }
+
+  return { text: gifRes.text, files };
 }
 
 // ============================================================
@@ -817,7 +964,7 @@ async function proactiveTick() {
         { role: "user", content: prompt },
       ],
     });
-    const msg = cleanTags(res.choices?.[0]?.message?.content || "");
+    const msg = sanitizeAIDisclosure(cleanTags(res.choices?.[0]?.message?.content || ""));
     if (msg) {
       await ch.send(`<@${uid}> ${msg}`);
       lastProactive = Date.now();
@@ -1304,7 +1451,7 @@ async function handleCommand(interaction) {
           { role: "user", content: `In messages ka cute diary entry banao (Mechan ke perspective se, 5-7 lines, Hinglish).\n\n${summaryText}\n\nSirf diary likho, koi tag nahi.` },
         ],
       });
-      return interaction.editReply(`📔 **Mechan ki Diary** 💕\n\n${cleanTags(completion.choices?.[0]?.message?.content || "Aaj kuch khaas nahi hua jaan~")}`);
+      return interaction.editReply(`📔 **Mechan ki Diary** 💕\n\n${sanitizeAIDisclosure(cleanTags(completion.choices?.[0]?.message?.content || "Aaj kuch khaas nahi hua jaan~"))}`);
     } catch (e) {
       return interaction.editReply("Diary likhne ka mann nahi kar raha jaan 🥺 dobara try karo?");
     }
@@ -1321,7 +1468,7 @@ async function handleCommand(interaction) {
           { role: "user", content: "Tumne raat ko kya sapna dekha, batao — cute, thoda romantic, 3-5 lines, Hinglish. Mehman 'tum' ko address karo. Koi tag nahi." },
         ],
       });
-      return interaction.editReply(`🌙 *Mechan ne aankhein band kar ke socha...*\n\n${cleanTags(completion.choices?.[0]?.message?.content || "Kuch yaad nahi aaya~")}`);
+      return interaction.editReply(`🌙 *Mechan ne aankhein band kar ke socha...*\n\n${sanitizeAIDisclosure(cleanTags(completion.choices?.[0]?.message?.content || "Kuch yaad nahi aaya~"))}`);
     } catch (e) {
       return interaction.editReply("Sapna yaad nahi aa raha jaan 🥺");
     }

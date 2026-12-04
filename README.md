@@ -20,6 +20,7 @@ date night, roleplay, diary, 18+ gated channels.
 - `/reset` — memory clear
 
 ### 🎭 Personality (insaan jaisi)
+- **Kabhi "AI/virtual/bot" nahi bolti** — persona prompt mein hard rule hai + **code-level guard** jo "main AI hoon", "main virtual hoon", "mere paas photos nahi hain", "main roleplay kar rahi hoon" jaisi lines ko automatically hata deta hai. Sirf problem wala sentence jaata hai, baaki reply safe rehta hai.
 - **7 moods** — happy, sleepy, jealous, clingy, playful, shy, angry (25 min tak rehta hai)
 - **Time-aware** — subah happy, raat ko sleepy/soft tone
 - **Rudeness react** — gaali do to sach mein upset ho jaati hai, hearts kam
@@ -36,11 +37,33 @@ date night, roleplay, diary, 18+ gated channels.
 - `VOICE_REPLY_CHANCE` se control karo kitna %
 
 ### 🖼️ Images & GIFs
+- **Photo maango → photo milegi** — "pic bhejo", "selfie dikhao", "kuch bhejo", "photo chahiye" — sab detect hota hai. Agar LLM tag lagana bhool jaye to bot khud force add karta hai (3-layer fallback).
 - `/waifu` — SFW + 18+ pics, 16 categories (channel gated)
 - `/gif` — emotion ke hisaab se GIF (nekos.best)
 - `/gifsearch` — free Tenor key se actual search
 - **Next 🔄 button** — ek hi pic repeat nahi hoti
-- Sources: waifu.im, nekos.best, nekos.moe, waifu.pics, nekos.life (multi-fallback)
+- Sources: waifu.im, nekos.best, nekos.moe, waifu.pics, nekos.life (multi-fallback — ek down ho to doosra chalega)
+
+### 🎭 Emotion → GIF engine (auto)
+Bot message ka **emotion detect** karke matching GIF khud bhejta hai — chahe LLM tag lagaye ya na lagaye:
+
+| Emotion | GIF |
+|---|---|
+| Sad / rona / dukh | cry, sad hug |
+| Khush / excited / party | happy dance, jump |
+| Gussa / jealous / possessive | angry pout, glare |
+| Pyaar / kiss / romantic | kiss, hug, blush |
+| Sharm / blush / shy | shy blush |
+| Miss / "kahan the" | hug |
+| Neend / good night | sleepy yawn |
+| Subah / good morning | morning smile |
+| Bye / farewell | waving, blowing kiss |
+| Sorry / maafi | sad sorry hug |
+| Thanks / shukriya | happy blush |
+| Akela / tired / sick | comfort hug, pat |
+| Bored / masti | playful tease |
+
+22 emotions, Hinglish + English keywords. 2.5 min cooldown taaki spam na lage.
 
 ### 🎲 Games
 `/8ball` `/truth` `/dare` `/truthordare` `/wouldyourather` `/neverhaveiever`
