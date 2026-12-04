@@ -37,12 +37,44 @@ date night, roleplay, diary, 18+ gated channels.
 - `VOICE_REPLY_CHANCE` se control karo kitna %
 
 ### 🖼️ Images & GIFs
-- **Photo maango → photo milegi** — "pic bhejo", "selfie dikhao", "kuch bhejo", "photo chahiye" — sab detect hota hai. Agar LLM tag lagana bhool jaye to bot khud force add karta hai (3-layer fallback).
-- `/waifu` — SFW + 18+ pics, 16 categories (channel gated)
-- `/gif` — emotion ke hisaab se GIF (nekos.best)
-- `/gifsearch` — free Tenor key se actual search
-- **Next 🔄 button** — ek hi pic repeat nahi hoti
-- Sources: waifu.im, nekos.best, nekos.moe, waifu.pics, nekos.life (multi-fallback — ek down ho to doosra chalega)
+
+**Photo maango → photo milegi.** "pic bhejo", "selfie dikhao", "kuch bhejo",
+"photo chahiye", "send pic", "tasveer" — sab detect hota hai. LLM tag bhool
+jaye to bot khud force add karta hai.
+
+| Command | Kya |
+|---|---|
+| `/img` | Theme choose karo — Random / Waifu / Neko / Maid / Uniform / Selfie |
+| `/waifu` | 23 categories — 5 SFW themes + 18 NSFW (channel gated) |
+| `/gif` | Emotion ke hisaab se GIF |
+| `/gifsearch` | Free Tenor key se actual search |
+| `/neko` | Random neko pic/GIF |
+| `/cuddleimg` | Cuddle GIF |
+| `/act` | 62 actions mein se koi bhi random GIF |
+| `/nsfwsources` | Kaunse NSFW sources active hain |
+
+**Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
+
+### 📚 Source pool (sab free, no key)
+
+**SFW — 7 sources, 128+ endpoints:**
+| Source | Kya |
+|---|---|
+| **nekos.best** | **62 endpoints** — hug, pat, baka, clap, facepalm, tableflip, nya, sip, smug, lappillow, kabedon, teehee... |
+| **waifu.pics** | 31 categories |
+| **waifu.im** | 9 tags — maid, uniform, selfies, oppai, waifu, character tags |
+| **purrbot** | 26 categories (SFW) |
+| **nekos.life** | GIF fallback |
+| **nekos.moe** | tagged search |
+
+**NSFW — 5 sources:**
+| Source | Key chahiye? |
+|---|---|
+| **Purrbot** `api.purrbot.site/v2/img/nsfw/...` | ❌ nahi |
+| **nekos.moe** tagged search | ❌ nahi |
+| **Konachan** (`rating:explicit`, booru tags) | ❌ nahi |
+| **waifu.im** | ⚠️ free token optional |
+| **hmtai** | dead, backup only |
 
 ### 🎭 Emotion → GIF engine (auto)
 Bot message ka **emotion detect** karke matching GIF khud bhejta hai — chahe LLM tag lagaye ya na lagaye:
@@ -77,9 +109,17 @@ Bot message ka **emotion detect** karke matching GIF khud bhejta hai — chahe L
 - `/propose` — **Level 10 + 300 ❤️** → Mechan permanently tumhari GF 💍
 - `/birthday` `/anniversary` — us din Mechan special celebrate karegi
 
-### 🤗 Actions (GIF ke saath)
-`/hug` `/pat` `/kiss` `/slap` `/bonk` `/cuddle` `/poke` `/tickle` `/bite`
-`/highfive` `/handhold` `/wave` `/dance` `/cry` `/laugh`
+### 🤗 Actions — **59 commands**, har ek GIF ke saath
+
+**Pyaar wale:** `/hug` `/pat` `/kiss` `/slap` `/bonk` `/cuddle` `/poke` `/tickle`
+`/bite` `/highfive` `/handhold` `/wave` `/dance` `/cry` `/laugh` `/blowkiss`
+`/peck` `/kiss_love` `/comfort` `/celebrate` `/feed` `/lappillow` `/kabedon` `/carry`
+
+**Masti / meme wale:** `/baka` `/bleh` `/bored` `/clap` `/confused` `/facepalm`
+`/handshake` `/kick` `/nom` `/nya` `/pout` `/punch` `/salute` `/shake` `/shrug`
+`/sip` `/smug` `/spin` `/stare` `/tableflip` `/teehee` `/think` `/thumbsup`
+`/wag` `/yawn` `/yeet` `/lurk` `/nope` `/run` `/wink` `/smile` `/sleep`
+`/nod` `/shocked` `/shoot`
 
 ### 🎭 Immersive
 - `/date` — 20 min date night, Mechan khud scene chalati hai

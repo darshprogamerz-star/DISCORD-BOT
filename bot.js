@@ -330,24 +330,8 @@ function isPhotoRequest(text) {
   return false;
 }
 
-// SFW image — poore zor se try karo, koi source fail ho to doosra
-async function fetchSfwImagePreferAnime() {
-  const sources = [
-    () => M.fetchWaifu(false, false),
-    () => M.fetchNekosBest("waifu"),
-    () => M.fetchWaifuPics("waifu"),
-    () => M.fetchNekosBest("neko"),
-    () => M.fetchWaifuPics("neko"),
-    () => M.fetchNekosMoeTagged(["sfw"]),
-  ];
-  for (const fn of sources) {
-    try {
-      const u = await fn();
-      if (u) return u;
-    } catch (_) {}
-  }
-  return null;
-}
+// SFW image — 9-source chain (lib/media.js mein), kabhi khaali nahi
+const fetchSfwImagePreferAnime = () => M.sfwImage("anime");
 
 async function extractImages(replyText, isNsfw, userText = "") {
   const files = [];
@@ -362,21 +346,27 @@ async function extractImages(replyText, isNsfw, userText = "") {
     tags = [[null, "cute"]];
   }
 
+  const SFW_THEMES = { cute: "anime", anime: "anime", neko: "neko", maid: "maid", uniform: "uniform", selfie: "any", waifu: "anime" };
+
   for (const [, cat] of tags.slice(0, 2)) {
     let url = null;
-    if (!isNsfw && cat !== "cute" && cat !== "anime") {
+    const lc = cat.toLowerCase();
+
+    if (SFW_THEMES[lc]) {
+      // SFW themes har channel mein allowed
+      url = await M.sfwImage(SFW_THEMES[lc]);
+    } else if (!isNsfw) {
       console.warn(`SFW channel mein NSFW tag [IMG:${cat}] block`);
       continue;
-    } else if (cat === "cute" || cat === "anime") {
-      url = await fetchSfwImagePreferAnime();
-    } else if (isNsfw) {
-      if (cat === "gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
-      else if (cat === "nsfw_pic") url = (await M.fetchWaifu(true, false)) || (await M.fetchNekosMoe());
-      else if (cat === "booru") url = await M.fetchNekosMoe();
-      else {
+    } else {
+      // NSFW — 5 sources (purrbot → nekos.moe → konachan → waifu.im → hmtai)
+      if (cat === "gif" || cat === "nsfw_gif") {
+        url = await M.nsfwImage(cat, true);
+      } else if (cat === "nsfw_pic" || cat === "booru") {
+        url = (await M.nsfwImage(cat, false)) || (await M.sfwImage("anime"));
+      } else {
         url = await M.nsfwImage(cat, false);
-        // NSFW source fail ho to SFW se fallback (better than nothing)
-        if (!url) url = await fetchSfwImagePreferAnime();
+        if (!url) url = await M.sfwImage("anime"); // better than nothing
       }
     }
     if (url) files.push(url);
@@ -514,6 +504,7 @@ function yesterdayKey() {
 //  ACTION COMMANDS
 // ============================================================
 const ACTIONS = {
+  // --- pyaar wale (original) ---
   hug: { emoji: "🤗", label: "hug", verb: "hug kiya", counter: "hugCount" },
   pat: { emoji: "🐾", label: "pat", verb: "pat kiya", counter: "patCount" },
   kiss: { emoji: "😘", label: "kiss", verb: "kiss kiya", counter: "kissCount" },
@@ -529,6 +520,96 @@ const ACTIONS = {
   dance: { emoji: "💃", label: "dance", verb: "dance kiya" },
   cry: { emoji: "😭", label: "cry", verb: "roya" },
   laugh: { emoji: "😂", label: "laugh", verb: "hasa" },
+
+  // --- masti / meme wale (naye) ---
+  baka: { emoji: "😤", label: "baka", verb: "baka bola", gif: "baka", solo: true },
+  bleh: { emoji: "😝", label: "bleh", verb: "jeebh nikaali", gif: "bleh", solo: true },
+  blowkiss: { emoji: "😘", label: "blowkiss", verb: "kiss bheja", gif: "blowkiss" },
+  bored: { emoji: "😐", label: "bored", verb: "bore ho gayi", gif: "bored", solo: true },
+  clap: { emoji: "👏", label: "clap", verb: "taali bajaayi", gif: "clap", solo: true },
+  confused: { emoji: "😵‍💫", label: "confused", verb: "confuse ho gayi", gif: "confused", solo: true },
+  facepalm: { emoji: "🤦", label: "facepalm", verb: "facepalm kiya", gif: "facepalm", solo: true },
+  handshake: { emoji: "🤝", label: "handshake", verb: "handshake kiya", gif: "handshake" },
+  kabedon: { emoji: "🧱", label: "kabedon", verb: "deewar pe lock kiya", gif: "kabedon" },
+  kick: { emoji: "🦵", label: "kick", verb: "kick maara", gif: "kick" },
+  lappillow: { emoji: "😴", label: "lappillow", verb: "god mein sula liya", gif: "lappillow" },
+  nom: { emoji: "😋", label: "nom", verb: "kha liya", gif: "nom" },
+  nya: { emoji: "🐱", label: "nya", verb: "nya~ bola", gif: "nya", solo: true },
+  pout: { emoji: "😾", label: "pout", verb: "mu phula liya", gif: "pout", solo: true },
+  punch: { emoji: "👊", label: "punch", verb: "punch maara", gif: "punch" },
+  salute: { emoji: "🫡", label: "salute", verb: "salute kiya", gif: "salute", solo: true },
+  shake: { emoji: "🥶", label: "shake", verb: "hilaya", gif: "shake" },
+  shrug: { emoji: "🤷", label: "shrug", verb: "kandha uchkaya", gif: "shrug", solo: true },
+  sip: { emoji: "☕", label: "sip", verb: "chai pi li", gif: "sip", solo: true },
+  smug: { emoji: "😏", label: "smug", verb: "smug hui", gif: "smug", solo: true },
+  spin: { emoji: "🌀", label: "spin", verb: "ghuma diya", gif: "spin" },
+  stare: { emoji: "👀", label: "stare", verb: "ghoor rahi hai", gif: "stare" },
+  tableflip: { emoji: "🤬", label: "tableflip", verb: "table flip kiya", gif: "tableflip", solo: true },
+  teehee: { emoji: "😁", label: "teehee", verb: "teehee kiya", gif: "teehee", solo: true },
+  think: { emoji: "🤔", label: "think", verb: "soch rahi hai", gif: "think", solo: true },
+  thumbsup: { emoji: "👍", label: "thumbsup", verb: "thumbs up diya", gif: "thumbsup", solo: true },
+  wag: { emoji: "🐈", label: "wag", verb: "tail hilayi", gif: "wag", solo: true },
+  yawn: { emoji: "🥱", label: "yawn", verb: "yawn kiya", gif: "yawn", solo: true },
+  yeet: { emoji: "🚀", label: "yeet", verb: "yeet kar diya", gif: "yeet" },
+  carry: { emoji: "🫳", label: "carry", verb: "utha liya", gif: "carry" },
+  feed: { emoji: "🍙", label: "feed", verb: "khilaya", gif: "feed" },
+  lurk: { emoji: "🕵️", label: "lurk", verb: "chhup ke dekh rahi", gif: "lurk", solo: true },
+  peck: { emoji: "🐦", label: "peck", verb: "cheek pe kiss kiya", gif: "peck" },
+  nope: { emoji: "🙅", label: "nope", verb: "naam se inkaar", gif: "nope", solo: true },
+  run: { emoji: "🏃", label: "run", verb: "bhaag gayi", gif: "run", solo: true },
+  wink: { emoji: "😉", label: "wink", verb: "wink kiya", gif: "wink", solo: true },
+  smile: { emoji: "🙂", label: "smile", verb: "muskura di", gif: "smile", solo: true },
+  sleep: { emoji: "😴", label: "sleep", verb: "so gayi", gif: "sleep", solo: true },
+  nod: { emoji: "🙂", label: "nod", verb: "haan mein sirr hilaya", gif: "nod", solo: true },
+  shocked: { emoji: "😱", label: "shocked", verb: "shock ho gayi", gif: "shocked", solo: true },
+  shoot: { emoji: "🔫", label: "shoot", verb: "goli chala di", gif: "shoot" },
+  kiss_love: { emoji: "💋", label: "peck", verb: "peck kiya", gif: "peck" },
+  comfort: { emoji: "🫂", label: "hug", verb: "comfort kiya", gif: "hug" },
+  celebrate: { emoji: "🎉", label: "dance", verb: "celebrate kiya", gif: "dance", solo: true },
+};
+
+const ACTION_LINES_EXTRA = {
+  baka: ["baka baka! 😤", "tum bhi baka ho 😳", "ek baar aur bol ke dekho 😾"],
+  bleh: ["meh 😝", "jeebh nikaal ke bola, toh? 😏", "blehhh~ 😛"],
+  blowkiss: ["flying kiss, pakadna 😘💋", "lo, hawa mein kiss 😳", "ek aur chahiye? 😏"],
+  bored: ["bore ho rahi hun... kuch karo na 😴", "kuch interesting bolo jaan 🥱", "boredom ka ilaaj sirf tum ho 💕"],
+  clap: ["clap clap! 👏✨", "taali bajao sab, Mechan ne kuch kiya! 😤", "kya baat, kya baat 😎"],
+  confused: ["huh? 🤨 kya bol rahe ho", "dimaag ghum gaya 😵‍💫", "samajh nahi aaya, dobara batao 🥺"],
+  facepalm: ["yaar tum 😩", "iska kya karun main 🤦", "kabhi kabhi tum bohot ho 😅"],
+  handshake: ["deal done 🤝", "sahi hai, partner 😎", "ye dosti, kabhi nahi tootegi 💪"],
+  kabedon: ["deewar aur main, ab bach ke kahan jaoge? 😳", "kabedon! 😳💕", "ab bolo, kya kehna tha? 😏"],
+  kick: ["take that! 🦵💥", "kick! ab bolna 😤", "ye toh chahiye tha tumhe 😈"],
+  lappillow: ["sar rakh do, main hoon na 😴💕", "god mein aa jao 🥺", "so jao, main jaag rahi hun 💗"],
+  nom: ["nom nom nom 😋", "tumhe kha jaungi 😈", "muah, tasty tha 😏"],
+  nya: ["nya~ 🐱🐾", "nyaa nyaa~ 😸", "meow meow 😽"],
+  pout: ["humph 😾", "mu phula liya, manao ab 🥺", "ab tumse baat nahi karungi 😤"],
+  punch: ["pow! 👊", "seedha mukka 💥", "ab tumne poocha tha 😈"],
+  salute: ["salute sir! 🫡", "aapka hukum sar aankhon par 🫡✨", "ji janaab 😌"],
+  shake: ["bhrrr 🥶 hil raha hai", "thandi lag rahi hai, blanket lao 🥶", "shake shake! 🫨"],
+  shrug: ["pata nahi 🤷‍♀️", "meh, jo hoga dekha jayega 🤷", "kya karun main, kismat 🤷"],
+  sip: ["sip sip ☕", "chai time! 🍵", "ek sip peace ka 😌"],
+  smug: ["hehe, main jaanti thi 😏", "smug Mechan activated 😌", "dekha, main sahi thi 😏✨"],
+  spin: ["chakkar aa gaye 🌀", "spin attack! 🌀💫", "ghoom ghoom ke 😵‍💫"],
+  stare: ["dekh rahi hun... 👀", "ghoor rahi hun tumhe 😳", "kitni der tak dekhe jaoge? 👀"],
+  tableflip: ["(╯°□°）╯︵ ┻━┻", "TABLE FLIP 🤬", "bas bhi karo! 😤💢"],
+  teehee: ["teehee~ 😁", "hehehe 😋", "kuch toh ghadbad hai 😏"],
+  think: ["hmm... 🤔", "soch rahi hun 🤔💭", "ek minute, dimaag laga rahi hun 😌"],
+  thumbsup: ["thumbs up! 👍", "approved ✅", "tum sahi ho jaan 👍💕"],
+  wag: ["tail wag wag 🐈💕", "khush hun, dekh puli wag rahi hai 🐾", "ye tumhare liye hai 🎀"],
+  yawn: ["aahhh~ 🥱", "neend aa rahi hai 🥱😴", "so jaungi main 😴"],
+  yeet: ["YEET! 🚀", "bhej diya door tak 🚀✨", "yeet ke yeet 😎"],
+  carry: ["utha liya tumhe 🫳", "chalo, main le chalti hun 💪", "haath pakdo, safe hun 🫶"],
+  feed: ["khao, main khilaungi 🍙", "ek bite aur lo 🥺", "chalo kha lo, healthy raho 💕"],
+  lurk: ["chuup, chhup ke dekh rahi hun 🕵️", "peekaboo 👀", "kahan chhupoge mujhse 😏"],
+  peck: ["mwah! 🐦💋", "cheek pe kiss 😳", "chota sa peck 💕"],
+  nope: ["nope nope nope 🙅", "bilkul nahi 😤", "na kar do, main mana kar rahi hun 🙅‍♀️"],
+  run: ["bhaago! 🏃", "main bhaag rahi hun 😱", "pakad ke dikhao 😜"],
+  wink: ["wink~ 😉", "ek aankh band, jaadu 😏", "samjhe? 😉✨"],
+  smile: ["muskura do na 🙂", "tumhari smile meri favourite hai 😊", "aise hi khush raho 💕"],
+  sleep: ["zzz... 😴", "so rahi hun, 5 min 🥱", "dhak lo, thandi hai 🛌"],
+  nod: ["haan haan, samjhi 🙂", "theek hai, karungi 😌", "aapka hukum 🫡"],
+  shocked: ["kya?! 😱", "arre! 😨", "ye toh shocking hai 😵"],
+  shoot: ["bang! 🔫", "shot fired 😎", "bullseye 🎯"],
 };
 
 const ACTION_LINES = {
@@ -554,7 +635,7 @@ function actionCommand(name) {
   const b = new SlashCommandBuilder()
     .setName(name)
     .setDescription(`Mechan ko ${a.label} karo ${a.emoji}`);
-  if (name !== "cry" && name !== "dance" && name !== "laugh") {
+  if (!a.solo) {
     b.addUserOption((o) => o.setName("user").setDescription("Kisko?").setRequired(false));
   }
   return b;
@@ -588,6 +669,10 @@ const commandBuilders = [
         .setRequired(true)
         .addChoices(
           { name: "🌸 Cute pic (SFW)", value: "sfw_pic" },
+          { name: "🐱 Neko (SFW)", value: "neko" },
+          { name: "🧹 Maid (SFW)", value: "maid" },
+          { name: "🎀 Uniform (SFW)", value: "uniform" },
+          { name: "🤳 Selfie style (SFW)", value: "selfie" },
           { name: "😳 18+ pic", value: "nsfw_pic" },
           { name: "🎬 18+ GIF", value: "nsfw_gif" },
           { name: "💦 Hentai", value: "hentai" },
@@ -595,12 +680,15 @@ const commandBuilders = [
           { name: "😵‍💫 Ahegao", value: "ahegao" },
           { name: "👯 Yuri", value: "yuri" },
           { name: "🐱 NSFW Neko", value: "nsfwNeko" },
+          { name: "🦊 NSFW Kitsune", value: "kitsune" },
+          { name: "🐺 NSFW Okami", value: "okami" },
           { name: "🍑 Anal", value: "anal" },
           { name: "🎀 Boobs", value: "boobs" },
           { name: "🐱 Pussy", value: "pussy" },
           { name: "👄 Blowjob", value: "blowjob" },
           { name: "💧 Cum", value: "cum" },
           { name: "✋ Masturbation", value: "masturbation" },
+          { name: "🦶 Feet", value: "feet" },
           { name: "🎞️ Hentai GIF", value: "hentai_gif" },
           { name: "🖼️ Booru random", value: "booru" }
         )
@@ -706,6 +794,60 @@ const commandBuilders = [
     .setDescription("Voice replies on/off 🎤")
     .addBooleanOption((o) => o.setName("enabled").setDescription("On ya off?").setRequired(true)),
   new SlashCommandBuilder().setName("webhooktest").setDescription("(debug) health check ping"),
+
+  // --- naye SFW image/gif commands (masti ke liye) ---
+  new SlashCommandBuilder()
+    .setName("img")
+    .setDescription("Anime pic lo — theme choose karo 🌸")
+    .addStringOption((o) =>
+      o
+        .setName("theme")
+        .setDescription("Kaisi pic?")
+        .setRequired(false)
+        .addChoices(
+          { name: "🎲 Random", value: "any" },
+          { name: "🌸 Waifu", value: "anime" },
+          { name: "🐱 Neko", value: "neko" },
+          { name: "🧹 Maid", value: "maid" },
+          { name: "🎀 Uniform", value: "uniform" },
+          { name: "🤳 Selfie", value: "selfie" }
+        )
+    ),
+  new SlashCommandBuilder()
+    .setName("act")
+    .setDescription("Random action GIF bhejo 🎲")
+    .addStringOption((o) =>
+      o
+        .setName("action")
+        .setDescription("Kaunsa action? (na do to random)")
+        .setRequired(false)
+        .addChoices(
+          { name: "🎲 Random", value: "random" },
+          { name: "🤗 Hug", value: "hug" },
+          { name: "🐾 Pat", value: "pat" },
+          { name: "😘 Kiss", value: "kiss" },
+          { name: "😂 Laugh", value: "laugh" },
+          { name: "💃 Dance", value: "dance" },
+          { name: "😴 Sleep", value: "sleep" },
+          { name: "😾 Pout", value: "pout" },
+          { name: "🤔 Think", value: "think" },
+          { name: "😏 Smug", value: "smug" },
+          { name: "🐱 Nya", value: "nya" },
+          { name: "☕ Sip", value: "sip" },
+          { name: "🤬 Tableflip", value: "tableflip" },
+          { name: "🚀 Yeet", value: "yeet" },
+          { name: "👊 Punch", value: "punch" },
+          { name: "🫡 Salute", value: "salute" }
+        )
+    ),
+  new SlashCommandBuilder().setName("neko").setDescription("Random neko pic/GIF 🐱"),
+  new SlashCommandBuilder()
+    .setName("cuddleimg")
+    .setDescription("Cuddle GIF (comfort ke liye) 🫂"),
+  new SlashCommandBuilder()
+    .setName("nsfwsources")
+    .setDescription("NSFW ke kaunse sources active hain (debug) 🔍"),
+
   ...Object.keys(ACTIONS).map(actionCommand),
 ];
 
@@ -1081,14 +1223,15 @@ async function handleCommand(interaction) {
       .setDescription("Mechan se baat karne ke liye **mention** karo ya `/chat` use karo. DM mein seedha message bhejo!")
       .addFields(
         { name: "💬 Chat", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
-        { name: "🌸 Images/GIFs", value: "`/waifu`, `/gif`, `/gifsearch`", inline: false },
-        { name: "🤗 Actions", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
+        { name: "🌸 Images/GIFs", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
+        { name: "🎲 Random Action", value: "`/act` — koi bhi action GIF", inline: false },
+        { name: "🤗 Actions (59!)", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
         { name: "🎲 Games", value: "`/8ball`, `/truth`, `/dare`, `/truthordare`, `/wouldyourather`, `/neverhaveiever`, `/ship`, `/trivia`, `/animeguess`", inline: false },
         { name: "❤️ Economy", value: "`/daily`, `/balance`, `/profile`, `/shop`, `/buy`, `/outfit`, `/propose`", inline: false },
         { name: "💞 Relationship", value: "`/birthday`, `/anniversary`, `/date`, `/roleplay`", inline: false },
         { name: "🛠️ Utility", value: "`/remind`, `/reminders`, `/afk`, `/study`, `/stats`, `/voice`, `/autoreact`", inline: false }
       )
-      .setFooter({ text: "Mechan 💕 — tumhari anime girlfriend" });
+      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 42} commands, sab tumhare liye` });
     return interaction.reply({ embeds: [embed] });
   }
   if (cmd === "stats") {
@@ -1185,16 +1328,21 @@ async function handleCommand(interaction) {
   }
   if (cmd === "waifu") {
     const type = interaction.options.getString("type");
-    if (type !== "sfw_pic" && !isNsfw) {
+    const SFW_ALLOWED = ["sfw_pic", "neko", "maid", "uniform", "selfie"];
+    if (!SFW_ALLOWED.includes(type) && !isNsfw) {
       return interaction.reply({ content: "Sorry cutie~ is channel mein ye nahi 🙈 NSFW channel mein try karo!", ephemeral: true });
     }
     await interaction.deferReply();
+    const SFW_TYPES = {
+      sfw_pic: "anime", neko: "neko", maid: "maid",
+      uniform: "uniform", selfie: "any",
+    };
     let url = null;
-    if (type === "sfw_pic") url = (await M.fetchWaifu(false, false)) || (await M.fetchWaifuPics("waifu")) || (await M.fetchNekosBest("waifu"));
-    else if (type === "nsfw_pic") url = await M.fetchWaifu(true, false);
-    else if (type === "nsfw_gif") url = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
-    else if (type === "booru") url = await M.fetchNekosMoe();
-    else url = await M.nsfwImage(type, type === "hentai_gif");
+    if (SFW_TYPES[type]) {
+      url = await M.sfwImage(SFW_TYPES[type]);
+    } else {
+      url = await M.nsfwImage(type, type === "hentai_gif" || type === "nsfw_gif");
+    }
 
     if (!url) return interaction.editReply("Uff~ 🥺 sources busy hain jaan, thodi der baad try karo na!");
     const catId = type === "sfw_pic" ? "sfw" : type;
@@ -1209,12 +1357,70 @@ async function handleCommand(interaction) {
     });
   }
 
+  // ---------- new SFW image commands ----------
+  if (cmd === "img") {
+    await interaction.deferReply();
+    const theme = interaction.options.getString("theme") || "any";
+    const url = await M.sfwImage(theme);
+    if (!url) return interaction.editReply("Uff~ koi source nahi mila jaan 🥺 dobara try karo!");
+    return interaction.editReply({
+      content: "Ye lo jaan~ 🌸✨",
+      files: [url],
+      components: [makeButtonRows([
+        new ButtonBuilder().setCustomId(`img|next|sfw|0`).setLabel("Next 🔄").setStyle(ButtonStyle.Primary),
+      ])],
+    });
+  }
+  if (cmd === "act") {
+    await interaction.deferReply();
+    let action = interaction.options.getString("action") || "random";
+    if (action === "random") {
+      const pool = Object.keys(M.NEKOS_BEST_ALL).filter((k) => !["neko", "waifu", "kitsune", "husbando"].includes(k));
+      action = pool[Math.floor(Math.random() * pool.length)];
+    }
+    const url = await M.fetchNekosBest(action);
+    if (!url) return interaction.editReply("Uff~ GIF nahi mili jaan 🥺");
+    return interaction.editReply({ content: `**${action}** ✨`, files: [url] });
+  }
+  if (cmd === "neko") {
+    await interaction.deferReply();
+    const url = (await M.sfwImage("neko")) || (await M.fetchNekosBest("neko"));
+    if (!url) return interaction.editReply("Neko bhaag gayi 🥺 dobara try karo!");
+    return interaction.editReply({ content: "Nya~ 🐱💕", files: [url] });
+  }
+  if (cmd === "cuddleimg") {
+    await interaction.deferReply();
+    const url = (await M.fetchNekosBest("cuddle")) || (await M.fetchNekosBest("hug"));
+    if (!url) return interaction.editReply("Cuddle GIF nahi mili 🥺");
+    return interaction.editReply({ content: "Aa jao, cuddle karein 🫂💕", files: [url] });
+  }
+  if (cmd === "nsfwsources") {
+    const lines = [
+      "**1. Purrbot** — koi key nahi 🔑❌ (primary)",
+      "**2. nekos.moe** — koi key nahi, tagged search",
+      "**3. Konachan** — koi key nahi, explicit rated",
+      `**4. waifu.im** — ${config.waifuImToken ? "token ✅ laga hua" : "⚠️ NSFW ke liye token chahiye (optional)"}`,
+      "**5. hmtai** — dead API, backup only",
+      "",
+      `**Current priority:** \`${config.nsfwSource}\``,
+      "**SFW sources:** waifu.im, nekos.best, waifu.pics, purrbot, nekos.life",
+    ];
+    return interaction.reply({
+      embeds: [new EmbedBuilder()
+        .setColor(0xff6b9d)
+        .setTitle("🔞 NSFW Sources Status")
+        .setDescription(lines.join("\n"))],
+      ephemeral: true,
+    });
+  }
+
   // ---------- actions ----------
   if (ACTIONS[cmd]) {
     const a = ACTIONS[cmd];
     const target = interaction.options.getUser?.("user");
-    const url = await M.fetchNekosBest(a.label);
-    const line = G.pick(ACTION_LINES[cmd] || ["💕"]);
+    const actionName = a.gif || a.label;
+    const url = (await M.fetchNekosBest(actionName)) || (await M.sfwGif(actionName));
+    const line = G.pick(ACTION_LINES[cmd] || ACTION_LINES_EXTRA[cmd] || ["💕"]);
     const targetText = target ? `**${target.username}** ko ` : "";
     if (a.counter && user[a.counter] !== undefined) user[a.counter] += 1;
     if (["hug", "pat", "kiss"].includes(cmd)) grantHearts(user, 2);

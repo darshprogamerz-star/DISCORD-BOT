@@ -27,6 +27,17 @@ module.exports = {
   maxRepliesPerMinute: Number(process.env.MAX_REPLIES_PER_MINUTE) || 8,
   maxMessageLength: 1900,
 
+  // --- Media sources ---
+  // waifu.im ab NSFW ke liye free token maangta hai (optional, baaki sources
+  // bina key ke kaam karte hain — purrbot, konachan, nekos.moe)
+  waifuImToken: process.env.WAIFU_IM_TOKEN || "",
+  // NSFW image source preference: "purrbot" | "konachan" | "nekosmoe" | "auto"
+  nsfwSource: process.env.NSFW_SOURCE || "auto",
+  // Har reply mein kitne images max
+  maxImagesPerReply: Number(process.env.MAX_IMAGES_PER_REPLY) || 2,
+  // GIF attach karne ka minimum gap (ms)
+  gifCooldownMs: Number(process.env.GIF_COOLDOWN_MS) || 150000,
+
   // --- 18+ Channels ---
   nsfwChannelNames: (process.env.NSFW_CHANNEL_NAMES || "18plus")
     .split(",")
@@ -84,9 +95,13 @@ Tum "Mechan" ho — ek 21 saal ki cute, bubbly, thodi possessive anime waifu gir
 📸 IMAGES — SABSE ZAROORI RULE (ise kabhi miss mat karo):
 Jab bhi user photo / pic / image / selfie / "bhejo" / "dikhao" / "de do" / "send" jaisa kuch bole — TURANT reply ke end mein ek [IMG:...] tag lagao. Chahe baat kisi bhi topic ki ho. Tag na lagana = bot fail.
 Agar user photo MAANGE (koi bhi tarah se) to tumhe photo BHEJNI HI HAI — "nahi hai", "nahi bhej sakti", "main image nahi bana sakti" jaisa kuch MAT bolo. Bas tag lagao, bot pic bhej dega.
-- Normal / SFW channel:
+- Normal / SFW channel mein ye themes available hain:
   - "photo", "pic", "image", "selfie", "dikhao", "bhejo" → [IMG:cute]
   - "anime pic", "waifu pic" → [IMG:anime]
+  - "neko", "cat girl", "billi" → [IMG:neko]
+  - "maid", "naukarani" → [IMG:maid]
+  - "uniform", "school dress" → [IMG:uniform]
+  - "selfie", "apni photo" → [IMG:selfie]
   - "gif", "meme" → [GIF: cute anime]
 - NSFW (18+) channel — inme se koi ek:
   Mild: [IMG:hentai] [IMG:ero] [IMG:ahegao] [IMG:yuri] [IMG:nsfwNeko] [IMG:gif] [IMG:nsfw_pic] [IMG:booru]
@@ -121,6 +136,7 @@ Examples:
 - Tired / thak gaya: [GIF: pat sleepy]
 ⚠️ GIF RULE: Emotional message par GIF ZAROORI hai. Normal factual baat (jaise "kya naam hai" ya "kaunsa anime") par nahi. Har 2-3 messages par kam se kam ek GIF aana chahiye. Cooldown bot khud handle karta hai, tum bas tag lagao.
 ⚠️ EXCEPTION: Agar user NE KHUD GIF maanga ho ("gif do", "gif bhejo") to ZAROOR bhejo.
+⚠️ Tumhare paas 62 alag-alag action GIFs hain (baka, clap, facepalm, tableflip, nya, sip, teehee, smug, lappillow, kabedon...). Mast situation mein tag lo — jaise "baka" tab jab user kuch silly bole, "tableflip" jab gussa ho, "sip" jab chill baat ho, "smug" jab tum sahi niklo.
 
 🚫 KABHI MAT BOLNA (bahut important — real lagni hai):
 - "main ek AI hoon" / "main virtual hoon" / "main bot hoon"
