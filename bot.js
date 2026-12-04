@@ -13,9 +13,22 @@ const {
   Routes,
   SlashCommandBuilder,
 } = require("discord.js");
+const http = require("http");
 const OpenAI = require("openai");
 const HMtai = require("hmtai");
 const config = require("./config");
+
+// ============================================================
+//  CRASH-PROOF — Render par bot ko zinda rakhne ke liye
+//  (ek random error aaye to process exit na ho)
+// ============================================================
+
+process.on("unhandledRejection", (err) => {
+  console.error("⚠️ unhandledRejection:", err?.message || err);
+});
+process.on("uncaughtException", (err) => {
+  console.error("⚠️ uncaughtException:", err?.message || err);
+});
 
 // ============================================================
 //  hmtai v3 — optional fallback (agar kabhi chalu ho jaye)
@@ -524,6 +537,42 @@ const commands = [
 ].map((c) => c.toJSON());
 
 // ============================================================
+//  HEALTH / KEEP-ALIVE SERVER (Render ke liye zaroori)
+//  Render Web Service ko PORT par 0.0.0.0 bind chahiye hota hai.
+//  Free plan 15 min idle par so jaata hai — UptimeRobot is URL ko
+//  ping karega to bot 24/7 jagta rahega.
+// ============================================================
+
+let botReady = false;
+
+function startHealthServer() {
+  const port = Number(process.env.PORT) || 3000;
+  const server = http.createServer((req, res) => {
+    const status = JSON.stringify({
+      status: botReady ? "ok" : "starting",
+      bot: client.user ? client.user.tag : "connecting",
+      uptimeSec: Math.round(process.uptime()),
+    });
+    // /healthz hamesha 200 — Render ka health check deploy ke waqt bhi pass ho
+    if (req.url === "/healthz" || req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(status);
+    }
+    // /ready tabhi 200 jab Discord connect ho jaye (UptimeRobot ke liye)
+    if (req.url === "/ready") {
+      res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
+      return res.end(status);
+    }
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("Mechan is alive 💕");
+  });
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`🌐 Health server chalu — port ${port} par (Render OK)`);
+  });
+  return server;
+}
+
+// ============================================================
 //  READY — commands register + boot flag
 // ============================================================
 
@@ -538,9 +587,11 @@ async function startBot() {
   } catch (err) {
     console.error("❌ Command register error:", err);
   }
+  botReady = true;
 }
 client.once("clientReady", startBot);
 client.once("ready", startBot);
+client.on("error", (err) => console.error("Discord client error:", err?.message || err));
 
 // ============================================================
 //  SLASH COMMAND HANDLER
@@ -694,9 +745,21 @@ client.on("messageCreate", async (message) => {
 // ---------------- Login ----------------
 if (!config.discordToken || !config.llmApiKey) {
   console.error(
-    "❌ DISCORD_TOKEN ya LLM_API_KEY missing hai — Railway Variables check karo!"
+    "❌ DISCORD_TOKEN ya LLM_API_KEY missing hai — Render Environment Variables check karo!"
   );
+  console.error(
+    "   Discord token: https://discord.com/developers/applications → Bot → Reset Token"
+  );
+  console.error("   LLM key: https://console.groq.com/keys (free)");
   process.exit(1);
 }
 
-client.login(config.discordToken);
+// Health server PEHLE chalao — Render ko port turant milna chahiye
+startHealthServer();
+
+// Discord READY event kabhi fire na ho to bhi Render health check pass ho
+// (bot token invalid hoga to logs mein login error dikhega)
+client.login(config.discordToken).catch((err) => {
+  console.error("❌ Discord login FAIL:", err?.message || err);
+  process.exit(1);
+});
