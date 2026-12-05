@@ -1,0 +1,43 @@
+# ============================================================
+#  Mechan 💕 — Render Blueprint (ek click deploy)
+#  Render Dashboard → New → Blueprint → repo select karo
+#  Secrets (sync: false) deploy ke waqt puchhe jaayenge
+# ============================================================
+
+services:
+  - type: web
+    name: mechan-discord-bot
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm install --omit=dev
+    startCommand: node bot.js
+    autoDeploy: true
+    # "/" — bas yahi ek URL hai. Har path par wahi page aata hai.
+    healthCheckPath: /
+    envVars:
+      # --- Zaroori secrets (deploy ke waqt Render puchhega) ---
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+
+      # --- LLM settings (defaults already code mein hain, yahan override ke liye) ---
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+
+      # --- Media / AI (optional, free) ---
+      # - key: HORDE_API_KEY      # aihorde.net/register (free)
+      # - key: CLOUDFLARE_ACCOUNT_ID
+      # - key: CLOUDFLARE_API_TOKEN
+      # - key: KLIPY_API_KEY
+      # - key: GIPHY_API_KEY
+
+      # --- 18+ channel settings ---
+      - key: NSFW_CHANNEL_NAMES
+        value: 18plus
+      - key: NSFW_CHANNEL_IDS
+        value: ""

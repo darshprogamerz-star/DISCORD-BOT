@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# NOTE: lib/ yahan intentionally nahi ignore — is repo mein lib/ bot code hai
 lib64/
 parts/
 sdist/
@@ -216,3 +216,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- Node.js / Mechan bot ----
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.env.local
+.env.*.local
+*.log
+.DS_Store
+
+# Mechan bot data (ephemeral on Render)
+data/
+
+# temp test scripts
+.tmp/
+.tmp/

@@ -1,13 +1,14 @@
 {
-  "name": "pari-bot",
-  "version": "1.0.0",
-  "description": "Pari — cute anime girl companion bot (Hindi/Hinglish/English, NSFW-gated)",
+  "name": "mechan-bot",
+  "version": "2.0.0",
+  "description": "Mechan — anime waifu girlfriend bot (Hindi/Hinglish/English, voice, games, economy)",
   "main": "bot.js",
   "scripts": {
-    "start": "node bot.js"
+    "start": "node bot.js",
+    "dev": "node --watch bot.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20 <24"
   },
   "dependencies": {
     "discord.js": "^14.16.3",
