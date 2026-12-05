@@ -58,6 +58,32 @@ jaye to bot khud force add karta hai.
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
 
+### 🎛️ Web Control Panel
+
+Bot deploy hone ke baad: **`https://your-app.onrender.com/panel`**
+
+```
+PANEL_PASSWORD=mera-strong-password-123
+```
+
+| Tab | Kya kar sakte ho |
+|---|---|
+| 📊 **Dashboard** | Uptime, guilds, users, total messages, memory, WebSocket ping, storage status |
+| 👥 **Users** | Sab players ki list — search, sort by level/hearts/messages. Kisi par click → full detail + edit (name, hearts, level, XP, mood, outfit, bae status, facts) |
+| 💬 **DM Bhejo** | Mechan banke kisi bhi user ko DM bhejo — text + optional image URL. Bilkul uske jaise message |
+| 📢 **Broadcast** | Sab users ko ek saath message (rate-limit safe, 1s gap) |
+| ⚙️ **Config** | Runtime settings live badlo — voice chance, auto-react, proactive, max replies/min, LLM temperature, max tokens, reasoning effort, photo style, cooldowns |
+
+**Security:**
+- Password protected (`PANEL_PASSWORD`, timing-safe compare)
+- Session cookie — `HttpOnly`, 12 ghante TTL
+- `PANEL_ENABLED=false` se pura band
+- Sab API routes auth ke peeche
+
+**Kaunsa player DM mein use kar raha hai** — Users tab kholo, "last seen" sort karo. Sab dikh jayega.
+
+---
+
 ### 🔑 API Keys — kya chahiye, kya nahi
 
 | Key | Zaroori? | Free? | Kahan se |

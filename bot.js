@@ -29,6 +29,7 @@ const store = require("./lib/store");
 const P = require("./lib/personality");
 const M = require("./lib/media");
 const GEN = require("./lib/generate");
+const { createPanelHandler } = require("./lib/webpanel");
 const V = require("./lib/voice");
 const G = require("./lib/games");
 
@@ -61,27 +62,71 @@ const client = new Client({
 //  HEALTH SERVER (Render)
 // ============================================================
 let botReady = false;
+let panelHandler = null;
+
 function startHealthServer() {
   const port = Number(process.env.PORT) || 3000;
-  const server = http.createServer((req, res) => {
+
+  // Web panel handler — lazily banao (store ready hone ke baad)
+  panelHandler = createPanelHandler({
+    config,
+    store,
+    client,
+    isReady: () => botReady,
+  });
+
+  const server = http.createServer(async (req, res) => {
+    // ── Web panel routes ──
+    if (req.url && (req.url === "/panel" || req.url.startsWith("/panel/"))) {
+      try {
+        await panelHandler(req, res);
+        return;
+      } catch (e) {
+        console.warn("panel error:", e.message);
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "panel crash" }));
+        }
+        return;
+      }
+    }
+
+    // ── Health / root ──
     const status = JSON.stringify({
       status: botReady ? "ok" : "starting",
       bot: client.user ? client.user.tag : "connecting",
       uptimeSec: Math.round(process.uptime()),
       guilds: client.guilds?.cache?.size || 0,
     });
-    if (req.url === "/healthz" || req.url === "/health") {
+    const u = req.url || "/";
+    if (u === "/healthz" || u === "/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(status);
     }
-    if (req.url === "/ready") {
+    if (u === "/ready") {
       res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
       return res.end(status);
     }
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("Mechan is alive 💕");
+    if (u === "/panel-app") {
+      res.writeHead(302, { Location: "/panel" });
+      return res.end();
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(
+      '<!doctype html><meta charset="utf-8"><title>Mechan</title>' +
+      '<body style="background:#0f0a14;color:#f5e8f0;font-family:system-ui;display:grid;' +
+      'place-items:center;height:100vh;margin:0;text-align:center">' +
+      '<div><h1 style="background:linear-gradient(90deg,#ff6b9d,#c084fc);' +
+      '-webkit-background-clip:text;color:transparent;font-size:2.4rem">Mechan \ud83d\udc95</h1>' +
+      '<p style="color:#a08ba8">alive hai~</p>' +
+      '<p><a href="/panel" style="color:#ff6b9d">\u2192 Control Panel</a></p></div></body>'
+    );
   });
-  server.listen(port, "0.0.0.0", () => console.log(`🌐 Health server — port ${port}`));
+
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`🌐 Health server — port ${port}`);
+    console.log(`🎛️  Web panel — /panel ${process.env.PANEL_PASSWORD ? "" : "(⚠️ PANEL_PASSWORD set nahi!)"}`);
+  });
   return server;
 }
 
@@ -287,7 +332,7 @@ async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = 
       model,
       messages,
       max_completion_tokens: config.maxTokens, // reasoning models ke liye sahi field
-      temperature: 0.95,
+      temperature: config.llmTemperature,
     };
     if (isReasoningModel && config.reasoningEffort) {
       params.reasoning_effort = config.reasoningEffort;
@@ -307,7 +352,7 @@ async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = 
             model,
             messages,
             max_tokens: config.maxTokens,
-            temperature: 0.95,
+            temperature: config.llmTemperature,
           });
         } else {
           throw e;
@@ -1277,7 +1322,7 @@ async function proactiveTick() {
     const res = await llm.chat.completions.create({
       model: config.llmModel,
       max_tokens: 120,
-      temperature: 0.9,
+      temperature: config.llmTemperature,
       messages: [
         { role: "system", content: P.buildSystemPrompt({ isNsfw: isAdultAllowed(ch), user: u, facts: u.facts }) },
         { role: "user", content: prompt },

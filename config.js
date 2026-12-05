@@ -23,6 +23,8 @@ module.exports = {
   // aur wo thinking tokens isi budget mein se kharch hote hain. 600 bahut kam
   // tha → content khaali + finish_reason:"length" → bot "kuch gadbad" bolta tha.
   maxTokens: Number(process.env.LLM_MAX_TOKENS) || 2500,
+  // Reply creativity — 0.1 (focused) se 2.0 (wild). 0.95 default.
+  llmTemperature: Number(process.env.LLM_TEMPERATURE) || 0.95,
 
   // Reasoning effort: "low" = kam socho, answer jaldi (chat bot ke liye best)
   // Groq par gpt-oss models isko support karte hain: low | medium | high
