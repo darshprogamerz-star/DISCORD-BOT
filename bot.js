@@ -134,22 +134,39 @@ const conn = {
 };
 
 function markState(status, err) {
-  if (conn.status === status) return;
   const prev = conn.status;
+
+  // ⚠️⚠️ CRITICAL BUG THA YAHAN:
+  //   if (conn.status === status) return;
+  // Ye "ready" par bhi return kar deta tha. Matlab agar state kisi wajah
+  // se "connecting" reh gaya aur ready event aaya — dono same na hone par
+  // ok, PAR agar ready DO BAAR aaya (ready + shardResume) to dusri baar
+  // sab skip → lastReadyAt/ready update nahi → hamesha "connecting".
+  //
+  // Saath hi `conn.ready` sirf status==="ready" par set hota tha, to
+  // "connecting" par wapas false ho jaata → panel connecting dikhata.
+  //
+  // Fix: ready par ALWAYS sab fields refresh karo (idempotent).
+  const changed = prev !== status;
   conn.status = status;
   conn.lastChange = Date.now();
-  conn.ready = status === "ready";
+
   if (status === "ready") {
+    // ALWAYS — chahe pehle bhi ready tha
+    conn.ready = true;
     conn.lastReadyAt = Date.now();
     botReady = true;
-  } else if (status === "disconnected" || status === "error") {
-    conn.lastDisconnectAt = Date.now();
-    conn.disconnects++;
-    // ⚠️ Important: botReady false karo taaki /ready 503 de
-    // (Render warm-up par restart nahi karega, par status sach dikhayega)
+  } else {
+    conn.ready = false;
+    if (status === "disconnected" || status === "error") {
+      conn.lastDisconnectAt = Date.now();
+      // Sirf tab count karo jab pehle se disconnected na ho (double count roko)
+      if (prev !== "disconnected" && prev !== "error") conn.disconnects++;
+    }
   }
+
   if (err) conn.lastError = String(err.message || err).slice(0, 200);
-  if (prev !== status) {
+  if (changed) {
     console.log(`🔌 socket: ${prev} → ${status}${err ? ` (${err.message || err})` : ""}`);
   }
 }
@@ -159,10 +176,28 @@ function liveStatus() {
   const ws = client.ws;
   const wsPing = ws && Number.isFinite(ws.ping) ? ws.ping : -1;
   const wsStatus = ws && typeof ws.status === "number" ? ws.status : -1;
-  // ws.status: 0=READY 1=CONNECTING 2=RECONNECTING 3=IDLE 4=NEARLY 5=RESUMING
-  const ready = !!(client.isReady && client.isReady());
+  // ⚠️ discord.js Status enum (constants ke saath verify kiya):
+  //   0=Ready  1=Connecting  2=Reconnecting  3=Idle  4=Nearly
+  //   5=Disconnected  6=WaitingForGuilds  7=Identifying  8=Resuming
+  // (Pehle galat comment tha: "1=CONNECTING" — asal mein 0 hi Ready hai)
+  const WS_READY = 0;
   const destroyed = !!client.destroyed;
-  return { ready, wsPing, wsStatus, destroyed, ...conn };
+
+  // ⚠️ BUG THA: `...conn` ke baad `ready` daalne se conn.ready override
+  // ho jaata tha. Aur client.isReady() ready event se PEHLE false deta hai
+  // (guilds cache load hone tak) → bot "connecting" pe atka dikhta tha.
+  //
+  // Ab teeno sources ka OR — jo pehle ready bole wo jeete:
+  //   1. conn.ready        → hamara markState (sabse reliable)
+  //   2. client.isReady()  → discord.js ka opinion
+  //   3. wsStatus === 0    → WebSocket READY
+  const ready =
+    !!conn.ready ||
+    !!(client.isReady && client.isReady()) ||
+    wsStatus === WS_READY;
+
+  // `...conn` ke baad `ready` — warna conn.ready override ho jaata
+  return { ready, wsPing, wsStatus, destroyed, ...conn, ready };
 }
 
 function startHealthServer() {
@@ -2368,20 +2403,62 @@ let booted = false;
 async function onReady() {
   if (booted) return;
   booted = true;
-  try {
-    const rest = new REST({ version: "10" }).setToken(config.discordToken);
-    await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
-    console.log(`✅ ${commands.length} commands registered`);
-  } catch (err) {
-    console.error("❌ Command register error:", err);
-  }
-  console.log(`✅ Mechan online — ${client.user.tag} 💕`);
-  client.user.setActivity("tumse baat karne ka sapna 💕", { type: ActivityType.Watching });
 
-  // timers
+  // ⚠️ SABSE PEHLE state mark karo — kisi bhi await se PEHLE.
+  // Pehle ye sabse aakhir mein tha, aur `await rest.put()` network
+  // par block ho sakta tha → bot hamesha "connecting" pe atka rehta.
+  markState("ready");
+  console.log(`✅ Mechan online — ${client.user.tag} 💕`);
+
+  // Presence — kabhi boot rok na sake
+  try {
+    client.user.setActivity("tumse baat karne ka sapna 💕", { type: ActivityType.Watching });
+  } catch (e) {
+    console.warn("⚠️ setActivity fail:", e?.message);
+  }
+
+  // ⚠️ SAFETY NET: 5s/30s/60s par state ko actual socket se re-sync karo.
+  // Agar koi event miss ho gaya (ya order ajeeb tha), ye pakad lega.
+  // Isse "connecting" mein hamesha phasna IMPOSSIBLE ho jaata hai.
+  [5000, 30000, 60000].forEach((delay) => {
+    setTimeout(() => {
+      try {
+        const isR = !!(client.isReady && client.isReady());
+        const wsR = client.ws && client.ws.status === 0;
+        if (isR || wsR) {
+          if (conn.status !== "ready") {
+            console.log(`🔧 state re-sync @${delay / 1000}s: ${conn.status} → ready (isReady=${isR}, ws=${client.ws?.status})`);
+          }
+          markState("ready");
+        } else {
+          console.log(`⏳ @${delay / 1000}s abhi bhi ready nahi — isReady=${isR}, wsStatus=${client.ws?.status}`);
+        }
+      } catch (e) {
+        console.warn("state re-sync error:", e?.message);
+      }
+    }, delay).unref();
+  });
+
+  // Timers — turant chalu
   setInterval(proactiveTick, 10 * 60 * 1000);
   setInterval(reminderTick, 30 * 1000);
-  markState("ready");
+
+  // Commands — BACKGROUND mein, bot ko block na kare
+  // 30s timeout: agar Discord slow hai to bhi bot online rahe
+  (async () => {
+    try {
+      const rest = new REST({ version: "10" }).setToken(config.discordToken);
+      await Promise.race([
+        rest.put(Routes.applicationCommands(client.user.id), { body: commands }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout 30s")), 30000)),
+      ]);
+      console.log(`✅ ${commands.length} commands registered`);
+    } catch (err) {
+      console.error("⚠️ Command register fail (bot phir bhi online hai):", err?.message);
+      // Non-fatal — slash commands ek ghante mein Discord khud sync karega
+      // (agar pehle se registered hain), ya next restart par try hoga.
+    }
+  })();
 }
 client.once("clientReady", onReady);
 client.once("ready", onReady);
@@ -2431,31 +2508,49 @@ client.on("rateLimit", (info) => {
 // ── Auto-heal watchdogs ──
 // Level 1: 90 sec tak disconnected → forced re-login try
 // Level 2: 3 min tak disconnected → process exit (Render restart karega)
+let watchdogBusy = false;
 setInterval(async () => {
-  if (conn.ready) return;
+  // ⚠️ conn.ready ke bajaye liveStatus().ready — kyunki client.isReady()
+  // ya ws.status bhi ready bata sakte hain jab conn.ready false ho.
+  // Pehle sirf conn.ready dekhte the → agar markState("ready") kabhi
+  // na chale to watchdog infinite re-login loop mein phans jaata tha.
+  if (liveStatus().ready) return;
+  if (watchdogBusy) return;   // ek waqt mein ek hi heal
+
   const down = Date.now() - (conn.lastChange || Date.now());
 
   // Level 1 — soft heal
   if (down > 90000 && down < 175000 && conn.loginRetries < 10) {
+    watchdogBusy = true;
     conn.loginRetries++;
     conn.reconnects++;
-    console.warn(`🔌 90s+ disconnected — forced re-login (try ${conn.loginRetries})`);
+    console.warn(`🔌 90s+ not ready — forced re-login (try ${conn.loginRetries})`);
     try {
       client.destroy();
     } catch {}
     await new Promise((r) => setTimeout(r, 2000));
     try {
+      // ⚠️⚠️ CRITICAL BUG THA YAHAN:
+      // client.login() READY hone par resolve hota hai — matlab uske baad
+      // state "ready" hona chahiye. Pehle yahan markState("connecting")
+      // (aur purane code mein "reconnecting") call hota tha →
+      // ready state DOWNGRADE ho jaata tha → bot hamesha
+      // "connecting"/"reconnecting" pe atka dikhta tha!
+      //
+      // Ab: login ke baad state ko chhedte hi nahi.
+      // liveStatus() khud client.isReady() se sach bata dega.
       await client.login(config.discordToken);
-      markState("reconnecting");
+      console.log(`   re-login OK — isReady=${!!(client.isReady && client.isReady())}`);
     } catch (e) {
       console.warn("   soft heal login fail:", e?.message);
     }
+    watchdogBusy = false;
     return;
   }
 
-  // Level 2 — hard restart
+  // Level 2 — hard restart (sirf tab jab soft heal bhi fail ho)
   if (down > 180000) {
-    console.error("❌ 3 minute se connected nahi — process restart");
+    console.error("❌ 3 minute se ready nahi — process restart");
     process.exit(1);
   }
 }, 30000);
