@@ -76,6 +76,12 @@ function startHealthServer() {
   });
 
   const server = http.createServer(async (req, res) => {
+    // ── Favicon — browser har page par maangta hai, 404 spam roko ──
+    if (req.url === "/favicon.ico" || req.url === "/apple-touch-icon.png") {
+      res.writeHead(204, { "Cache-Control": "public, max-age=604800" });
+      return res.end();
+    }
+
     // ── Web panel routes ──
     if (req.url && (req.url === "/panel" || req.url.startsWith("/panel/"))) {
       try {
@@ -107,25 +113,57 @@ function startHealthServer() {
       res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
       return res.end(status);
     }
+    // ── Uptime cron ke liye — halka, fast, 100% reliable ──
+    if (u === "/ping" || u === "/ping/" || u === "/keepalive" || u === "/status") {
+      res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+      return res.end("pong");
+    }
     if (u === "/panel-app") {
       res.writeHead(302, { Location: "/panel" });
       return res.end();
     }
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+
+    // ── Root: hamesha 200, kabhi 404 nahi ──
+    // Cron job / UptimeRobot jo bhi path hit kare, ye page serve hoga.
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
     res.end(
-      '<!doctype html><meta charset="utf-8"><title>Mechan</title>' +
-      '<body style="background:#0f0a14;color:#f5e8f0;font-family:system-ui;display:grid;' +
-      'place-items:center;height:100vh;margin:0;text-align:center">' +
-      '<div><h1 style="background:linear-gradient(90deg,#ff6b9d,#c084fc);' +
-      '-webkit-background-clip:text;color:transparent;font-size:2.4rem">Mechan \ud83d\udc95</h1>' +
-      '<p style="color:#a08ba8">alive hai~</p>' +
-      '<p><a href="/panel" style="color:#ff6b9d">\u2192 Control Panel</a></p></div></body>'
+      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>Mechan \u2014 alive</title>' +
+      '<link rel="icon" href="data:,">' +
+      '<style>*{box-sizing:border-box;margin:0;padding:0}' +
+      'body{min-height:100vh;display:grid;place-items:center;background:#0f0a14;' +
+      'color:#f5e8f0;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}' +
+      'h1{font-size:2.4rem;background:linear-gradient(90deg,#ff6b9d,#c084fc);' +
+      '-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:10px}' +
+      'p{color:#a08ba8;font-size:14px;line-height:1.8}' +
+      'a{color:#ff6b9d;text-decoration:none;font-weight:600}' +
+      'a:hover{text-decoration:underline}' +
+      '.b{display:inline-block;margin-top:20px;padding:12px 26px;border-radius:11px;' +
+      'background:linear-gradient(90deg,#ff6b9d,#c084fc);color:#fff!important;font-weight:700}</style>' +
+      '</head><body><div>' +
+      '<h1>Mechan \ud83d\udc95</h1>' +
+      '<p>alive hai~ ' + (botReady ? '\u2705' : '\u23f3') + '<br>' +
+      '<small>uptime ' + Math.round(process.uptime()) + 's</small></p>' +
+      '<a class="b" href="/panel">\ud83c\udf9b\ufe0f Control Panel</a>' +
+      '</div></body></html>'
     );
+  });
+
+  // Agar koi request handler crash kare to server na mare
+  server.on("clientError", (err, socket) => {
+    if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
   });
 
   server.listen(port, "0.0.0.0", () => {
     console.log(`🌐 Health server — port ${port}`);
-    console.log(`🎛️  Web panel — /panel ${process.env.PANEL_PASSWORD ? "" : "(⚠️ PANEL_PASSWORD set nahi!)"}`);
+    console.log(`   /            → landing page (hamesha 200)`);
+    console.log(`   /ping        → "pong" (cron ke liye, fastest)`);
+    console.log(`   /healthz     → JSON status`);
+    console.log(`   /panel       → control panel ${process.env.PANEL_PASSWORD ? "" : "(⚠️ PANEL_PASSWORD set nahi!)"}`);
   });
   return server;
 }

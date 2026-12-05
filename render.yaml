@@ -14,7 +14,9 @@ services:
     buildCommand: npm install --omit=dev
     startCommand: node bot.js
     autoDeploy: true
-    healthCheckPath: /healthz
+    # /ping = "pong" — sabse fast aur reliable.
+    # /healthz bhi chalta hai par JSON build karta hai (thoda slow).
+    healthCheckPath: /ping
     envVars:
       # --- Zaroori secrets (deploy ke waqt Render puchhega) ---
       - key: DISCORD_TOKEN
@@ -27,6 +29,19 @@ services:
         value: https://api.groq.com/openai/v1
       - key: LLM_MODEL
         value: openai/gpt-oss-120b
+
+      # --- Web Control Panel (https://your-app.onrender.com/panel) ---
+      - key: PANEL_PASSWORD
+        sync: false
+      - key: PANEL_ENABLED
+        value: "true"
+
+      # --- Media / AI (optional, free) ---
+      # - key: HORDE_API_KEY      # aihorde.net/register (free)
+      # - key: CLOUDFLARE_ACCOUNT_ID
+      # - key: CLOUDFLARE_API_TOKEN
+      # - key: KLIPY_API_KEY
+      # - key: GIPHY_API_KEY
 
       # --- 18+ channel settings ---
       - key: NSFW_CHANNEL_NAMES

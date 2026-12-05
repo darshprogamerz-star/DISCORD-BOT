@@ -58,6 +58,75 @@ jaye to bot khud force add karta hai.
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
 
+### ⏰ Render spin-down se bachao (cron / UptimeRobot)
+
+Render free tier **15 minute idle** ke baad so jaata hai. Phir pehla request
+**30–60 second** leta hai (cold start) — us dauran browser mein "not found"
+ya timeout aa sakta hai.
+
+#### ✅ Sahi cron URL
+
+| Endpoint | Kya return karta | Use karo |
+|---|---|---|
+| **`/ping`** | `pong` (plain text) | ⭐ **BEST** — sabse fast |
+| `/keepalive` | `pong` | ✅ same |
+| `/status` | `pong` | ✅ same |
+| `/healthz` | JSON | ✅ (thoda slow) |
+| `/` | landing page | ❌ HTML build karta hai |
+| `/panel` | dashboard | ❌ heavy |
+
+```
+👉 https://your-app.onrender.com/ping
+```
+
+#### Cron job setup
+
+| Free service | Interval | Note |
+|---|---|---|
+| **cron-job.org** | 5 min | ⭐ free, reliable |
+| **UptimeRobot** | 5 min | free plan, 50 monitors |
+| **Render Cron Job** | — | paid only |
+
+**Important:** har **5 minute** par hit karo — Render 15 min par sota hai,
+to 5 min safe margin hai.
+
+#### ⚠️ Common mistake
+
+```
+❌ https://your-app.onrender.com/panel/     ← trailing slash
+❌ https://your-app.onrender.com/panelX     ← typo
+✅ https://your-app.onrender.com/ping        ← ye use karo
+```
+
+Ab **trailing slash aur typos tolerant hain** — `/panel/`, `/panel//`,
+`/dashboard`, `/dash`, `/admin`, `/webpanel`, `/login` — sab `/panel` par
+chale jaate hain. Unknown path par bhi **404 nahi**, friendly page aata hai.
+
+#### Har path jo kaam karta hai
+
+```
+/              → landing page (200, kabhi fail nahi)
+/ping          → "pong"          ← cron ke liye
+/keepalive     → "pong"
+/status        → "pong"
+/healthz       → JSON status
+/health        → JSON status
+/ready         → JSON (503 if starting)
+/panel         → dashboard
+/panel/        → dashboard (trailing slash OK)
+/dashboard     → dashboard
+/dash          → dashboard
+/admin         → dashboard
+/control       → dashboard
+/webpanel      → dashboard
+/login         → dashboard
+/panel.html    → dashboard
+/index.html    → dashboard
+/cokhi-bhi     → landing page (404 nahi)
+```
+
+---
+
 ### 🎛️ Web Control Panel
 
 Bot deploy hone ke baad: **`https://your-app.onrender.com/panel`**
