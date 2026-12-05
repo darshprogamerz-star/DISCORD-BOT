@@ -983,6 +983,9 @@ const commandBuilders = [
   new SlashCommandBuilder()
     .setName("genstyles")
     .setDescription("AI photo ke saare styles dekho 🎨"),
+  new SlashCommandBuilder()
+    .setName("sources")
+    .setDescription("Saare image sources ka LIVE test karo 🔍"),
 
   ...Object.keys(ACTIONS).map(actionCommand),
 ];
@@ -1398,7 +1401,7 @@ async function handleCommand(interaction) {
       .addFields(
         { name: "💬 Chat", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
         { name: "🌸 Images/GIFs", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
-        { name: "🎨 AI Photo Banao", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho", inline: false },
+        { name: "🎨 AI Photo Banao", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho\n`/sources` — kaunse sources chal rahe hain (live test)", inline: false },
         { name: "🎲 Random Action", value: "`/act` — koi bhi action GIF", inline: false },
         { name: "🤗 Actions (59!)", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
         { name: "🎲 Games", value: "`/8ball`, `/truth`, `/dare`, `/truthordare`, `/wouldyourather`, `/neverhaveiever`, `/ship`, `/trivia`, `/animeguess`", inline: false },
@@ -1406,7 +1409,7 @@ async function handleCommand(interaction) {
         { name: "💞 Relationship", value: "`/birthday`, `/anniversary`, `/date`, `/roleplay`", inline: false },
         { name: "🛠️ Utility", value: "`/remind`, `/reminders`, `/afk`, `/study`, `/stats`, `/voice`, `/autoreact`", inline: false }
       )
-      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 44} commands, sab tumhare liye` });
+      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 45} commands, sab tumhare liye` });
     return interaction.reply({ embeds: [embed] });
   }
   if (cmd === "stats") {
@@ -1722,6 +1725,62 @@ async function handleCommand(interaction) {
     }
 
     return interaction.editReply({ content: "", embeds: [embed], files });
+  }
+
+  if (cmd === "sources") {
+    await interaction.deferReply({ ephemeral: true });
+
+    const SOURCES = [
+      ["nekos.best", "SFW img/gif", () => M.fetchNekosBest("waifu")],
+      ["nekosia", "SFW img", () => M.fetchNekosia("catgirl")],
+      ["nekosapi v5", "SFW img", () => M.fetchNekosApi("safe")],
+      ["danbooru", "SFW/NSFW img", () => M.fetchDanbooru(null, "g")],
+      ["safebooru", "SFW img", () => M.fetchSafebooru(null)],
+      ["konachan.net", "SFW img", () => M.fetchKonachanNet()],
+      ["konachan.com", "NSFW img", () => M.fetchKonachan(null)],
+      ["purrbot sfw", "SFW img", () => M.fetchPurrbotSfw("neko", "img")],
+      ["purrbot nsfw", "NSFW img", () => M.fetchPurrbotNsfw("neko", false)],
+      ["nekos.moe", "SFW/NSFW", () => M.fetchNekosMoe()],
+      ["nekos.life", "SFW img", () => M.fetchNekosLifeGif()],
+      ["pic.re", "SFW HD", () => M.fetchPicRe()],
+      ["nekobot.xyz", "SFW/NSFW", () => M.fetchNekobot("neko")],
+      ["gifukai", "SFW GIF", () => M.fetchGifukai("hug")],
+      ["otakugifs", "SFW GIF", () => M.fetchOtakugifs("hug")],
+      ["purrbot gif", "SFW GIF", () => M.fetchPurrbotGifExtra("hug")],
+      ["waifu.im", "DEAD?", () => M.fetchWaifu(false, false, ["waifu"])],
+      ["waifu.pics", "DEAD?", () => M.fetchWaifuPics("waifu")],
+    ];
+
+    const results = await Promise.all(
+      SOURCES.map(async ([name, kind, fn]) => {
+        const t0 = Date.now();
+        try {
+          const u = await fn();
+          const ms = Date.now() - t0;
+          return { name, kind, ok: !!u, ms, err: u ? null : "khaali reply" };
+        } catch (e) {
+          return { name, kind, ok: false, ms: Date.now() - t0, err: (e.message || "fail").slice(0, 28) };
+        }
+      })
+    );
+
+    const ok = results.filter((r) => r.ok);
+    const bad = results.filter((r) => !r.ok);
+    ok.sort((a, b) => a.ms - b.ms);
+
+    const fmt = (r) => `✅ \`${r.name}\` — ${r.ms}ms *(${r.kind})*`;
+    const fmtBad = (r) => `❌ \`${r.name}\` — ${r.err}`;
+
+    const embed = new EmbedBuilder()
+      .setColor(ok.length > bad.length ? 0x57f287 : 0xff6b9d)
+      .setTitle(`🔍 Sources: ${ok.length}/${results.length} chal rahe hain`)
+      .setDescription(
+        (ok.length ? "**✅ WORKING**\n" + ok.map(fmt).join("\n") : "") +
+        (bad.length ? "\n\n**❌ FAILED**\n" + bad.map(fmtBad).join("\n") : "")
+      )
+      .setFooter({ text: "Live test — abhi ka asli status" });
+
+    return interaction.editReply({ embeds: [embed] });
   }
 
   if (cmd === "genstyles") {

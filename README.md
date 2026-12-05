@@ -54,6 +54,7 @@ jaye to bot khud force add karta hai.
 | `/nsfwsources` | Kaunse NSFW sources active hain |
 | `/gen` | **AI se photo banao** — jo chaho likho, 14 SFW + 5 NSFW styles 🎨 |
 | `/genstyles` | Saare AI photo styles dekho |
+| `/sources` | **Live test** — kaunse sources chal rahe hain 🔍 |
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
 
@@ -106,6 +107,28 @@ https://aihorde.net/register — Google/GitHub/Discord se login, no card.
 
 > **Har action ke liye 4 sources try hote hain** (nekos.best → gifukai → otakugifs → purrbot).
 > Ek fail ho to agla — GIF aana guaranteed hai. **Total 263 GIF endpoints.**
+
+### 🖼️ Image sources — 13 alive (live-tested 2026-12-04)
+
+| Source | Type | Khaas |
+|---|---|---|
+| **nekos.best** | SFW | 62 endpoints, 99.9% uptime |
+| **nekosia** | SFW | 998+ images, **artist credit**, dominant colour |
+| **nekosapi v5** | SFW | rich metadata, rating filter |
+| **danbooru** | SFW+NSFW | **millions** of images, tag search |
+| **safebooru** | SFW | danbooru ka SFW mirror |
+| **konachan.net** | SFW | SFW mirror |
+| **konachan.com** | NSFW | explicit rated |
+| **purrbot** | SFW+NSFW | 26 img + 90 gif |
+| **nekos.moe** | SFW+NSFW | tagged search |
+| **nekos.life** | SFW | classic gallery |
+| **pic.re** | SFW | HD illustrations, tags |
+| **nekobot.xyz** | SFW+NSFW | 27 categories |
+| **gifukai / otakugifs** | SFW GIF | 137 reaction endpoints |
+
+> 💀 **Dead (verified):** waifu.im (17 Oct 2026 shutdown), waifu.pics, hmtai, AnimeFacts
+>
+> 🔍 **`/sources`** chalao — live test hoga, working/failed dono dikhenge.
 
 **NSFW — 5 sources:**
 | Source | Key chahiye? |
