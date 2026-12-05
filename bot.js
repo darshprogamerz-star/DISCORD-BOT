@@ -1489,6 +1489,14 @@ async function handleCommand(interaction) {
     if (llmDetail) lines.push(`> ${llmDetail}`);
     lines.push(`**max tokens:** ${config.maxTokens} | **reasoning:** ${config.reasoningEffort}`);
     lines.push(`**model chain:** ${[config.llmModel, ...config.llmModelChain.filter(m=>m!==config.llmModel)].join(" → ")}`);
+    // 2b) media API keys
+    const hordeReg = config.hordeApiKey && config.hordeApiKey !== "0000000000";
+    lines.push("");
+    lines.push("**🖼️ Media keys**");
+    lines.push(`Horde: ${hordeReg ? "✅ registered (fast queue)" : "⚪ anonymous (slow queue)"}`);
+    lines.push(`Klipy: ${config.klipyApiKey ? "✅ set" : "— nahi (gifsearch band)"}`);
+    lines.push(`Giphy: ${config.giphyApiKey ? "✅ set" : "— nahi"}`);
+    lines.push(`Cloudflare: ${config.cloudflareAccountId && config.cloudflareApiToken ? "✅ set (FLUX gen)" : "— nahi"}`);
     // 3) storage
     const d = store.get();
     lines.push(`**Users saved:** ${Object.keys(d.users || {}).length}`);

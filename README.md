@@ -58,6 +58,33 @@ jaye to bot khud force add karta hai.
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
 
+### 🔑 API Keys — kya chahiye, kya nahi
+
+| Key | Zaroori? | Free? | Kahan se |
+|---|---|---|---|
+| `DISCORD_TOKEN` | ✅ **HAAN** | ✅ | discord.com/developers |
+| `LLM_API_KEY` | ✅ **HAAN** | ✅ | console.groq.com/keys |
+| `HORDE_API_KEY` | ⚪ Optional | ✅ no card | [aihorde.net/register](https://aihorde.net/register) — queue 10x fast |
+| `CLOUDFLARE_ACCOUNT_ID` + `_API_TOKEN` | ⚪ Optional | ✅ 10k neurons/day | [Workers AI page](https://dash.cloudflare.com/?to=/:account/ai/workers-ai) → Use REST API |
+| `KLIPY_API_KEY` | ⚪ Optional | ✅ 100/hr | [klipy.com](https://klipy.com) — `/gifsearch` ke liye |
+| `GIPHY_API_KEY` | ⚪ Optional | ✅ 100/hr | [developers.giphy.com](https://developers.giphy.com/dashboard/) |
+| `WAIFU_IM_TOKEN` | ❌ **DEAD** | — | waifu.im band ho gaya |
+
+**Baaki sab (image/GIF sources) — koi key nahi chahiye.**
+
+#### ⚠️ Tenor DEAD hai
+Google ne **30 June 2026** ko Tenor API band kar diya. Bot ab **Klipy** use karta hai
+(Tenor-compatible hai, Discord khud yahi use karta hai). Giphy bhi fallback hai.
+
+#### Cloudflare keys kaise lein
+1. [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up) — email + password, **card nahi**
+2. [Workers AI page](https://dash.cloudflare.com/?to=/:account/ai/workers-ai) kholo
+3. **"Use REST API"** click karo
+4. **"Create a Workers AI API Token"** → Review → Create → **token copy karo** (sirf 1 baar dikhta hai)
+5. Usi page par **"Get Account ID"** — 32-character code copy karo
+
+---
+
 ### 🎨 AI Photo Generation (FREE)
 
 Jo chaho likho — AI tumhare liye photo bana degi. **Koi paid API nahi, koi key nahi.**
@@ -310,6 +337,7 @@ Health: `http://localhost:3000/healthz`
 | `/gifsearch` nahi chalta | `TENOR_API_KEY` add karo (free) — bina key `/gif` chalta hai |
 | Bot thodi der baad offline | UptimeRobot setup karo (upar) |
 | Levels/hearts reset ho gaye | Render ka disk ephemeral hai — `DATA_DIR` + remote backup dekho |
+| `/gifsearch` nahi chalta | Tenor dead hai — `KLIPY_API_KEY` ya `GIPHY_API_KEY` lo (dono free) |
 | `LLM 429` | Groq free limit — thodi der baad, ya `LLM_MODEL` badlo |
 | **Chat nahi karti, "kuch gadbad ho gayi" bolti hai** | **Reasoning budget khatam.** `gpt-oss-120b` reasoning model hai — thinking tokens `max_tokens` mein se kharch hote hain. `LLM_MAX_TOKENS` ko `2500`+ karo aur `LLM_REASONING_EFFORT=low` rakho. `/debug` command se check karo |
 | Commands chalte hain par chat nahi | `/debug` chalao — LLM test line dekho. `KHAALI reply` likha ho to `LLM_MAX_TOKENS` badhao |

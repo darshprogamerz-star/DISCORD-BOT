@@ -56,6 +56,14 @@ module.exports = {
   // AI Horde: anonymous key "0000000000" free hai (koi signup nahi).
   // Registered key do to queue priority badh jaati hai (free registration).
   hordeApiKey: process.env.HORDE_API_KEY || "0000000000",
+  // ── GIF SEARCH ──
+  // Tenor DEAD hai (Google ne 30 June 2026 shutdown kar diya).
+  // Klipy = Discord ka naya provider, Tenor-compatible API.
+  klipyApiKey: process.env.KLIPY_API_KEY || "",
+  giphyApiKey: process.env.GIPHY_API_KEY || "",
+  // ── Cloudflare Workers AI (optional, FLUX image gen) ──
+  cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID || "",
+  cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN || "",
   // /gen ke liye default style (anime, realistic, selfie, cute, cyberpunk...)
   genDefaultStyle: process.env.GEN_DEFAULT_STYLE || "anime",
   // AI Horde kitni der wait kare (ms). Anonymous queue lambi hoti hai.
