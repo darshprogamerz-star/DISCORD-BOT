@@ -64,6 +64,53 @@ const client = new Client({
 let botReady = false;
 let panelHandler = null;
 
+// ── Live Discord connection state ──
+// botReady sirf ek boolean tha jo kabhi false nahi hota tha.
+// Ab actual WebSocket status track karte hain.
+const conn = {
+  ready: false,
+  status: "idle",          // idle | connecting | ready | reconnecting | disconnected | error
+  lastChange: Date.now(),
+  lastReadyAt: 0,
+  lastDisconnectAt: 0,
+  disconnects: 0,
+  reconnects: 0,
+  lastError: null,
+  loginRetries: 0,
+};
+
+function markState(status, err) {
+  if (conn.status === status) return;
+  const prev = conn.status;
+  conn.status = status;
+  conn.lastChange = Date.now();
+  conn.ready = status === "ready";
+  if (status === "ready") {
+    conn.lastReadyAt = Date.now();
+    botReady = true;
+  } else if (status === "disconnected" || status === "error") {
+    conn.lastDisconnectAt = Date.now();
+    conn.disconnects++;
+    // ⚠️ Important: botReady false karo taaki /ready 503 de
+    // (Render warm-up par restart nahi karega, par panel sach dikhayega)
+  }
+  if (err) conn.lastError = String(err.message || err).slice(0, 200);
+  if (prev !== status) {
+    console.log(`🔌 socket: ${prev} → ${status}${err ? ` (${err.message || err})` : ""}`);
+  }
+}
+
+/** discord.js se live status — panel/health isse poochhte hain */
+function liveStatus() {
+  const ws = client.ws;
+  const wsPing = ws && Number.isFinite(ws.ping) ? ws.ping : -1;
+  const wsStatus = ws && typeof ws.status === "number" ? ws.status : -1;
+  // ws.status: 0=READY 1=CONNECTING 2=RECONNECTING 3=IDLE 4=NEARLY 5=RESUMING
+  const ready = !!(client.isReady && client.isReady());
+  const destroyed = !!client.destroyed;
+  return { ready, wsPing, wsStatus, destroyed, ...conn };
+}
+
 function startHealthServer() {
   const port = Number(process.env.PORT) || 3000;
 
@@ -72,7 +119,8 @@ function startHealthServer() {
     config,
     store,
     client,
-    isReady: () => botReady,
+    isReady: () => liveStatus().ready,
+    liveStatus,           // naya — actual socket state
   });
 
   const server = http.createServer(async (req, res) => {
@@ -98,19 +146,25 @@ function startHealthServer() {
     }
 
     // ── Health / root ──
+    const live = liveStatus();
     const status = JSON.stringify({
-      status: botReady ? "ok" : "starting",
+      status: live.ready ? "ok" : live.status,
       bot: client.user ? client.user.tag : "connecting",
       uptimeSec: Math.round(process.uptime()),
       guilds: client.guilds?.cache?.size || 0,
+      wsPing: live.wsPing,
+      disconnects: live.disconnects,
+      reconnects: live.reconnects,
+      lastError: live.lastError,
     });
     const u = req.url || "/";
     if (u === "/healthz" || u === "/health") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(status);
     }
     if (u === "/ready") {
-      res.writeHead(botReady ? 200 : 503, { "Content-Type": "application/json" });
+      const live = liveStatus();
+      res.writeHead(live.ready ? 200 : 503, { "Content-Type": "application/json" });
       return res.end(status);
     }
     // ── Uptime cron ke liye — halka, fast, 100% reliable ──
@@ -146,8 +200,16 @@ function startHealthServer() {
       'background:linear-gradient(90deg,#ff6b9d,#c084fc);color:#fff!important;font-weight:700}</style>' +
       '</head><body><div>' +
       '<h1>Mechan \ud83d\udc95</h1>' +
-      '<p>alive hai~ ' + (botReady ? '\u2705' : '\u23f3') + '<br>' +
-      '<small>uptime ' + Math.round(process.uptime()) + 's</small></p>' +
+      (() => {
+        const L = liveStatus();
+        const icon = L.ready ? '\u2705' : (L.status === 'reconnecting' || L.status === 'connecting') ? '\u23f3' : '\u274c';
+        const label = L.ready ? 'online' : L.status;
+        return '<p style="font-size:15px">' + icon + ' <b>' + label + '</b><br>' +
+               '<small>uptime ' + Math.round(process.uptime()) + 's' +
+               (L.wsPing >= 0 ? ' \u00b7 ping ' + L.wsPing + 'ms' : '') +
+               (L.disconnects ? ' \u00b7 ' + L.disconnects + ' disconnects' : '') +
+               '</small></p>';
+      })() +
       '<a class="b" href="/panel">\ud83c\udf9b\ufe0f Control Panel</a>' +
       '</div></body></html>'
     );
@@ -2222,11 +2284,84 @@ async function onReady() {
   // timers
   setInterval(proactiveTick, 10 * 60 * 1000);
   setInterval(reminderTick, 30 * 1000);
-  botReady = true;
+  markState("ready");
 }
 client.once("clientReady", onReady);
 client.once("ready", onReady);
-client.on("error", (e) => console.error("Discord error:", e?.message || e));
+
+// ============================================================
+//  CONNECTION LIFECYCLE — real state tracking
+// ============================================================
+client.on("error", (e) => {
+  console.error("Discord error:", e?.message || e);
+  markState("error", e);
+});
+
+client.on("warn", (m) => console.warn("Discord warn:", m));
+
+client.on("shardDisconnect", (evt, id) => {
+  console.warn(`🔌 shard ${id} disconnect (code ${evt?.code})`);
+  markState("disconnected", { message: `code ${evt?.code}` });
+});
+
+client.on("shardReconnecting", (id) => {
+  console.log(`🔌 shard ${id} reconnect ho raha hai…`);
+  conn.reconnects++;
+  markState("reconnecting");
+});
+
+client.on("shardResume", (id, replayed) => {
+  console.log(`🔌 shard ${id} resume (${replayed} events replay)`);
+  markState("ready");
+});
+
+client.on("shardReady", (id) => {
+  console.log(`🔌 shard ${id} ready`);
+  markState("ready");
+});
+
+client.on("invalidated", () => {
+  console.error("❌ Discord session INVALID — token reset hua lagta hai");
+  markState("error", { message: "session invalidated (token reset?)" });
+  // Token reset hua to naya login kaam nahi karega — exit taaki Render restart kare
+  setTimeout(() => process.exit(1), 3000);
+});
+
+client.on("rateLimit", (info) => {
+  console.warn(`⏳ Discord rate limit: ${info?.route} (${info?.timeout}ms)`);
+});
+
+// ── Auto-heal watchdogs ──
+// Level 1: 90 sec tak disconnected → forced re-login try
+// Level 2: 3 min tak disconnected → process exit (Render restart karega)
+setInterval(async () => {
+  if (conn.ready) return;
+  const down = Date.now() - (conn.lastChange || Date.now());
+
+  // Level 1 — soft heal
+  if (down > 90000 && down < 175000 && conn.loginRetries < 10) {
+    conn.loginRetries++;
+    conn.reconnects++;
+    console.warn(`🔌 90s+ disconnected — forced re-login (try ${conn.loginRetries})`);
+    try {
+      client.destroy();
+    } catch {}
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      await client.login(config.discordToken);
+      markState("reconnecting");
+    } catch (e) {
+      console.warn("   soft heal login fail:", e?.message);
+    }
+    return;
+  }
+
+  // Level 2 — hard restart
+  if (down > 180000) {
+    console.error("❌ 3 minute se connected nahi — process restart");
+    process.exit(1);
+  }
+}, 30000);
 
 // ============================================================
 //  BOOT
@@ -2240,8 +2375,33 @@ client.on("error", (e) => console.error("Discord error:", e?.message || e));
   }
   await store.init();
   startHealthServer();
-  client.login(config.discordToken).catch((err) => {
-    console.error("❌ Discord login FAIL:", err?.message || err);
-    process.exit(1);
-  });
+
+  markState("connecting");
+  const MAX_LOGIN_TRIES = 3;
+  async function tryLogin() {
+    try {
+      await client.login(config.discordToken);
+    } catch (err) {
+      conn.loginRetries++;
+      const msg = err?.message || String(err);
+      console.error(`❌ Discord login FAIL (try ${conn.loginRetries}/${MAX_LOGIN_TRIES}):`, msg);
+      markState("error", { message: msg });
+
+      // "Used disallowed intents" / "invalid token" — retry useless hai
+      const fatal = /disallowed intents|invalid token|unauthorized|401/i.test(msg);
+      if (fatal) {
+        console.error("❌ Fatal login error — token/intents check karo. Process exit.");
+        return process.exit(1);
+      }
+      if (conn.loginRetries < MAX_LOGIN_TRIES) {
+        const wait = 8000 * conn.loginRetries;
+        console.log(`   ${wait / 1000}s baad retry…`);
+        setTimeout(tryLogin, wait);
+        return;
+      }
+      console.error("❌ Login 3 baar fail — process exit (Render restart karega)");
+      process.exit(1);
+    }
+  }
+  tryLogin();
 })();
