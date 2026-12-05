@@ -54,7 +54,6 @@ const store = require("./lib/store");
 const P = require("./lib/personality");
 const M = require("./lib/media");
 const GEN = require("./lib/generate");
-const { createPanelHandler } = require("./lib/webpanel");
 const V = require("./lib/voice");
 const G = require("./lib/games");
 
@@ -118,7 +117,6 @@ const client = new Client({
 //  HEALTH SERVER (Render)
 // ============================================================
 let botReady = false;
-let panelHandler = null;
 
 // ── Live Discord connection state ──
 // botReady sirf ek boolean tha jo kabhi false nahi hota tha.
@@ -148,7 +146,7 @@ function markState(status, err) {
     conn.lastDisconnectAt = Date.now();
     conn.disconnects++;
     // ⚠️ Important: botReady false karo taaki /ready 503 de
-    // (Render warm-up par restart nahi karega, par panel sach dikhayega)
+    // (Render warm-up par restart nahi karega, par status sach dikhayega)
   }
   if (err) conn.lastError = String(err.message || err).slice(0, 200);
   if (prev !== status) {
@@ -156,7 +154,7 @@ function markState(status, err) {
   }
 }
 
-/** discord.js se live status — panel/health isse poochhte hain */
+/** discord.js se live status — health endpoints isse poochhte hain */
 function liveStatus() {
   const ws = client.ws;
   const wsPing = ws && Number.isFinite(ws.ping) ? ws.ping : -1;
@@ -170,35 +168,11 @@ function liveStatus() {
 function startHealthServer() {
   const port = Number(process.env.PORT) || 3000;
 
-  // Web panel handler — lazily banao (store ready hone ke baad)
-  panelHandler = createPanelHandler({
-    config,
-    store,
-    client,
-    isReady: () => liveStatus().ready,
-    liveStatus,           // naya — actual socket state
-  });
-
   const server = http.createServer(async (req, res) => {
     // ── Favicon — browser har page par maangta hai, 404 spam roko ──
     if (req.url === "/favicon.ico" || req.url === "/apple-touch-icon.png") {
       res.writeHead(204, { "Cache-Control": "public, max-age=604800" });
       return res.end();
-    }
-
-    // ── Web panel routes ──
-    if (req.url && (req.url === "/panel" || req.url.startsWith("/panel/"))) {
-      try {
-        await panelHandler(req, res);
-        return;
-      } catch (e) {
-        console.warn("panel error:", e.message);
-        if (!res.headersSent) {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "panel crash" }));
-        }
-        return;
-      }
     }
 
     // ── Health / root ──
@@ -223,6 +197,36 @@ function startHealthServer() {
       res.writeHead(live.ready ? 200 : 503, { "Content-Type": "application/json" });
       return res.end(status);
     }
+    // ── /mem — RAM kahan ja raha hai (live, bina deploy) ──
+    if (u === "/mem") {
+      const m = process.memoryUsage();
+      const mb = (b) => Math.round((b / 1048576) * 10) / 10;
+      let chanKeys = 0, users = 0;
+      try {
+        const d = store.get();
+        chanKeys = Object.keys(d.channels || {}).length;
+        users = Object.keys(d.users || {}).length;
+      } catch {}
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({
+        rss_mb: mb(m.rss),
+        heapUsed_mb: mb(m.heapUsed),
+        heapTotal_mb: mb(m.heapTotal),
+        external_mb: mb(m.external),
+        limit_mb: 512,
+        usagePct: Math.round((m.rss / 536870912) * 100),
+        inMemoryMaps: {
+          rateBuckets: rateBuckets.size,
+          gifCooldown: gifCooldown.size,
+          sessions: sessions.size,
+          studyTimers: studyTimers.size,
+        },
+        store: { channelHistoryKeys: chanKeys, users },
+        uptimeSec: Math.round(process.uptime()),
+        note: "5 min mein auto-sweep chalta hai. 450MB+ par alarm bajta hai.",
+      }, null, 2));
+    }
+
     // ── /envcheck — Render par env vars sahi hain? (bina deploy) ──
     if (u === "/envcheck") {
       const tok = config.discordToken || "";
@@ -236,8 +240,6 @@ function startHealthServer() {
         LLM_API_KEY: !llm ? "MISSING"
           : /your-|here$/i.test(llm) ? "PLACEHOLDER"
           : "OK",
-        PANEL_PASSWORD: (process.env.PANEL_PASSWORD || "").length >= 8 ? "OK"
-          : (process.env.PANEL_PASSWORD ? "TOO_SHORT" : "MISSING"),
         PORT: process.env.PORT ? "OK" : "default 3000",
       };
       const hint = [];
@@ -266,11 +268,6 @@ function startHealthServer() {
       res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
       return res.end("pong");
     }
-    if (u === "/panel-app") {
-      res.writeHead(302, { Location: "/panel" });
-      return res.end();
-    }
-
     // ── Root: hamesha 200, kabhi 404 nahi ──
     // Cron job / UptimeRobot jo bhi path hit kare, ye page serve hoga.
     res.writeHead(200, {
@@ -304,7 +301,11 @@ function startHealthServer() {
                (L.disconnects ? ' \u00b7 ' + L.disconnects + ' disconnects' : '') +
                '</small></p>';
       })() +
-      '<a class="b" href="/panel">\ud83c\udf9b\ufe0f Control Panel</a>' +
+      '<p style="margin-top:18px;font-size:12px">' +
+      '<a href="/envcheck">env check</a> \u00b7 ' +
+      '<a href="/mem">memory</a> \u00b7 ' +
+      '<a href="/healthz">health</a></p>' +
+      '<p style="margin-top:10px;font-size:11px;opacity:.45">panel archived</p>' +
       '</div></body></html>'
     );
   });
@@ -328,8 +329,8 @@ function startHealthServer() {
     console.log(`   /            → landing page (hamesha 200)`);
     console.log(`   /ping        → "pong" (cron ke liye, fastest)`);
     console.log(`   /envcheck    → env vars check (bina deploy)`);
+    console.log(`   /mem         → RAM usage JSON`);
     console.log(`   /healthz     → JSON status`);
-    console.log(`   /panel       → control panel ${process.env.PANEL_PASSWORD ? "" : "(⚠️ PANEL_PASSWORD set nahi!)"}`);
   });
 
   server.on("error", (err) => {
@@ -358,9 +359,66 @@ const rateBuckets = new Map(); // userId -> [timestamps]
 const gifCooldown = new Map(); // channelId -> ts
 const sessions = new Map(); // channelId -> { type, scene, until }
 const studyTimers = new Map();
-const pending = new Map(); // customId -> session data (buttons)
 
 const CUTE_REACTIONS = ["💕", "🌸", "💖", "😳", "✨", "🥺", "😤", "💞", "🫶", "😽"];
+
+// ============================================================
+//  MEMORY GUARD — Maps ko clean rakho
+//  ⚠️ Pehle rateBuckets / gifCooldown kabhi delete
+//  nahi hote the → Render ke 512MB mein dhire dhire leak →
+//  bot OOM crash / offline. Ab har 5 min sweep hota hai.
+// ============================================================
+const RATE_WINDOW_MS = 60 * 1000;        // rate limit ka window
+const GIF_COOLDOWN_MS = 60 * 60 * 1000;  // gif cooldown
+
+function sweepMaps() {
+  const now = Date.now();
+  let cleaned = 0;
+
+  // rateBuckets: purane timestamps hatao, khaali array delete karo
+  for (const [uid, arr] of rateBuckets) {
+    const fresh = arr.filter((t) => now - t < RATE_WINDOW_MS);
+    if (fresh.length === 0) { rateBuckets.delete(uid); cleaned++; }
+    else if (fresh.length !== arr.length) { rateBuckets.set(uid, fresh); cleaned++; }
+  }
+
+  // gifCooldown: 1 ghante se purane entries
+  for (const [cid, ts] of gifCooldown) {
+    if (now - ts > GIF_COOLDOWN_MS) { gifCooldown.delete(cid); cleaned++; }
+  }
+
+  // sessions: expired roleplay/date
+  for (const [cid, sess] of sessions) {
+    if (sess?.until && now > sess.until) { sessions.delete(cid); cleaned++; }
+  }
+
+  // chat history keys (sabse bada leaker)
+  try { cleaned += store.pruneHistory(); } catch {}
+
+  if (cleaned) {
+    const mem = Math.round(process.memoryUsage().rss / 1048576);
+    console.log(`🧹 memory sweep: ${cleaned} entries hataye | RSS ${mem}MB`);
+  }
+  return cleaned;
+}
+
+// Har 5 min sweep — leak kabhi badhne hi nahi paayega
+setInterval(sweepMaps, 5 * 60 * 1000).unref();
+
+// ── Memory pressure alarm ──
+// Render free tier = 512MB. 450MB par pahunchte hi warning.
+setInterval(() => {
+  const rss = Math.round(process.memoryUsage().rss / 1048576);
+  const heap = Math.round(process.memoryUsage().heapUsed / 1048576);
+  if (rss > 450) {
+    console.error(`🚨 MEMORY HIGH: RSS ${rss}MB / heap ${heap}MB — Render 512MB limit!`);
+    console.error("   → Sweep chala raha hoon…");
+    sweepMaps();
+    if (global.gc) global.gc();
+  } else if (rss > 380) {
+    console.warn(`⚠️ Memory: RSS ${rss}MB / heap ${heap}MB`);
+  }
+}, 2 * 60 * 1000).unref();
 
 // ============================================================
 //  UTILITIES
@@ -2525,16 +2583,6 @@ function bootDiagnostics() {
     console.error(`❌ LLM_API_KEY: PLACEHOLDER (${llm.slice(0, 8)}…)`);
   } else {
     console.log(`✅ LLM_API_KEY: ${llm.slice(0, 5)}… (${llm.length} chars)`);
-  }
-
-  // ── Panel ──
-  const pw = process.env.PANEL_PASSWORD || "";
-  if (!pw) {
-    console.warn("⚠️ PANEL_PASSWORD: set nahi — panel locked rahega");
-  } else if (pw.length < 8) {
-    console.warn(`⚠️ PANEL_PASSWORD: chhota hai (${pw.length} chars, 8+ recommended)`);
-  } else {
-    console.log(`✅ PANEL_PASSWORD: set (${pw.length} chars)`);
   }
 
   // ── Port ──

@@ -30,12 +30,6 @@ services:
       - key: LLM_MODEL
         value: openai/gpt-oss-120b
 
-      # --- Web Control Panel (https://your-app.onrender.com/panel) ---
-      - key: PANEL_PASSWORD
-        sync: false
-      - key: PANEL_ENABLED
-        value: "true"
-
       # --- Media / AI (optional, free) ---
       # - key: HORDE_API_KEY      # aihorde.net/register (free)
       # - key: CLOUDFLARE_ACCOUNT_ID

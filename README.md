@@ -72,8 +72,8 @@ ya timeout aa sakta hai.
 | `/keepalive` | `pong` | ✅ same |
 | `/status` | `pong` | ✅ same |
 | `/healthz` | JSON | ✅ (thoda slow) |
+| `/mem` | RAM JSON | ✅ debug ke liye |
 | `/` | landing page | ❌ HTML build karta hai |
-| `/panel` | dashboard | ❌ heavy |
 
 ```
 👉 https://your-app.onrender.com/ping
@@ -93,14 +93,12 @@ to 5 min safe margin hai.
 #### ⚠️ Common mistake
 
 ```
-❌ https://your-app.onrender.com/panel/     ← trailing slash
-❌ https://your-app.onrender.com/panelX     ← typo
+❌ https://your-app.onrender.com/PING        ← uppercase
+❌ https://your-app.onrender.com/ping/abc    ← extra path
 ✅ https://your-app.onrender.com/ping        ← ye use karo
 ```
 
-Ab **trailing slash aur typos tolerant hain** — `/panel/`, `/panel//`,
-`/dashboard`, `/dash`, `/admin`, `/webpanel`, `/login` — sab `/panel` par
-chale jaate hain. Unknown path par bhi **404 nahi**, friendly page aata hai.
+Unknown path par bhi **404 nahi**, friendly landing page aata hai.
 
 #### Har path jo kaam karta hai
 
@@ -111,45 +109,71 @@ chale jaate hain. Unknown path par bhi **404 nahi**, friendly page aata hai.
 /status        → "pong"
 /healthz       → JSON status
 /health        → JSON status
-/ready         → JSON (503 if starting)
-/panel         → dashboard
-/panel/        → dashboard (trailing slash OK)
-/dashboard     → dashboard
-/dash          → dashboard
-/admin         → dashboard
-/control       → dashboard
-/webpanel      → dashboard
-/login         → dashboard
-/panel.html    → dashboard
-/index.html    → dashboard
+/ready         → JSON (503 if offline)
+/envcheck      → env vars check (bina deploy)
+/mem           → RAM usage JSON
 /cokhi-bhi     → landing page (404 nahi)
 ```
 
 ---
 
-### 🎛️ Web Control Panel
+### 🧠 Memory & `/mem` — RAM kahan ja raha hai
 
-Bot deploy hone ke baad: **`https://your-app.onrender.com/panel`**
+Bot Render ke **512 MB** par chalta hai. Leak se bachne ke liye:
 
-```
-PANEL_PASSWORD=mera-strong-password-123
-```
+#### Auto-sweep (har 5 min)
 
-| Tab | Kya kar sakte ho |
+| Map | Cleanup |
 |---|---|
-| 📊 **Dashboard** | Uptime, guilds, users, total messages, memory, WebSocket ping, storage status |
-| 👥 **Users** | Sab players ki list — search, sort by level/hearts/messages. Kisi par click → full detail + edit (name, hearts, level, XP, mood, outfit, bae status, facts) |
-| 💬 **DM Bhejo** | Mechan banke kisi bhi user ko DM bhejo — text + optional image URL. Bilkul uske jaise message |
-| 📢 **Broadcast** | Sab users ko ek saath message (rate-limit safe, 1s gap) |
-| ⚙️ **Config** | Runtime settings live badlo — voice chance, auto-react, proactive, max replies/min, LLM temperature, max tokens, reasoning effort, photo style, cooldowns |
+| `rateBuckets` | 60s se purane timestamps |
+| `gifCooldown` | 1h se purane entries |
+| `sessions` | expired roleplay/date |
+| `store.channels` | khaali history keys + 40+ messages ki trim |
 
-**Security:**
-- Password protected (`PANEL_PASSWORD`, timing-safe compare)
-- Session cookie — `HttpOnly`, 12 ghante TTL
-- `PANEL_ENABLED=false` se pura band
-- Sab API routes auth ke peeche
+#### Memory alarm (har 2 min)
 
-**Kaunsa player DM mein use kar raha hai** — Users tab kholo, "last seen" sort karo. Sab dikh jayega.
+```
+380 MB+  → ⚠️ warning log
+450 MB+  → 🚨 MEMORY HIGH + forced sweep
+```
+
+#### `/mem` endpoint
+
+```
+👉 https://your-app.onrender.com/mem
+```
+
+```json
+{
+  "rss_mb": 124.5,
+  "heapUsed_mb": 48.2,
+  "limit_mb": 512,
+  "usagePct": 24,
+  "inMemoryMaps": { "rateBuckets": 12, "gifCooldown": 3, "sessions": 1 },
+  "store": { "channelHistoryKeys": 45, "users": 30 }
+}
+```
+
+`usagePct` **60% se neeche** rehna chahiye.
+
+---
+
+### 🗄️ Web Panel — ARCHIVED
+
+Web control panel **temporarily hata diya gaya** hai (RAM/storage bachane ke liye
+user request par). Code safe hai:
+
+```
+archive/webpanel/webpanel.js      ← poora code (1019 lines)
+archive/webpanel/README.md        ← 3-step restore guide
+```
+
+**Restore karna ho to** `archive/webpanel/README.md` kholo — exact 4 line
+changes likhe hain jo `bot.js` mein karne hain.
+
+> 💡 Panel ka actual footprint **~1.4 MB** tha (512 MB ka 0.27%).
+> Bot offline hone ki wajah panel nahi thi — `rateBuckets`, `gifCooldown`,
+> aur `store.channels` history ka leak tha, jo ab fix hai.
 
 ---
 
