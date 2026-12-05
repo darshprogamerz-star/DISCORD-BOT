@@ -52,8 +52,42 @@ jaye to bot khud force add karta hai.
 | `/cuddleimg` | Cuddle GIF |
 | `/act` | 62 actions mein se koi bhi random GIF |
 | `/nsfwsources` | Kaunse NSFW sources active hain |
+| `/gen` | **AI se photo banao** — jo chaho likho, 14 SFW + 5 NSFW styles 🎨 |
+| `/genstyles` | Saare AI photo styles dekho |
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
+
+### 🎨 AI Photo Generation (FREE)
+
+Jo chaho likho — AI tumhare liye photo bana degi. **Koi paid API nahi, koi key nahi.**
+
+```
+/gen kya: anime girl in pink hoodie holding coffee, cafe mein
+/gen kya: sunset beach, cinematic style: cinematic
+/gen kya: cute cat wearing tiny hat style: cute fast: true
+```
+
+| Source | Key? | SFW | NSFW | Speed |
+|---|---|---|---|---|
+| **Pollinations** | ❌ nahi | ✅ | ❌ filter lagta hai | ⚡ instant URL |
+| **AI Horde** | ❌ `0000000000` | ✅ | ✅ **allowed** | 🐢 queue (30-90s) |
+| **Cloudflare** | optional | ✅ | ❌ | ⚡ agar config ho |
+
+**14 SFW styles:** anime, realistic, selfie, portrait, digital art, cute/kawaii,
+cyberpunk, fantasy, retro 90s anime, sketch, cinematic, korean manhwa, chibi, watercolor
+
+**5 NSFW styles** *(sirf 18+ channel mein)*: nsfw_anime, nsfw_real, nsfw_art, nsfw_hentai, nsfw_soft
+
+**Kaise kaam karta hai:**
+1. `/gen` → pehle AI Horde try (quality better, par queue)
+2. Horde busy/timeout → Pollinations fallback (instant, no wait)
+3. `fast: true` do to seedha Pollinations (jaldi, quality thodi kam)
+4. Har 4.5 sec baad naya user — per-user cooldown lagta hai
+
+**AI Horde free registered key** (optional, queue priority badhti hai):
+https://aihorde.net/register — Google/GitHub/Discord se login, no card.
+
+---
 
 ### 📚 Source pool (sab free, no key)
 
@@ -66,6 +100,12 @@ jaye to bot khud force add karta hai.
 | **purrbot** | 26 categories (SFW) |
 | **nekos.life** | GIF fallback |
 | **nekos.moe** | tagged search |
+| **gifukai** | **69 endpoints** — pairing filter (ff/mm/fm/mf), anime ka naam bhi deta hai |
+| **otakugifs** | **68 endpoints** — reaction GIFs |
+| **purrbot extra** | **64 endpoints** — wide action coverage |
+
+> **Har action ke liye 4 sources try hote hain** (nekos.best → gifukai → otakugifs → purrbot).
+> Ek fail ho to agla — GIF aana guaranteed hai. **Total 263 GIF endpoints.**
 
 **NSFW — 5 sources:**
 | Source | Key chahiye? |

@@ -230,3 +230,6 @@ pnpm-debug.log*
 
 # Mechan bot data (ephemeral on Render)
 data/
+
+# temp test scripts
+.tmp/

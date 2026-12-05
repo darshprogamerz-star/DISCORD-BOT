@@ -52,6 +52,22 @@ module.exports = {
   // GIF attach karne ka minimum gap (ms)
   gifCooldownMs: Number(process.env.GIF_COOLDOWN_MS) || 150000,
 
+  // --- FREE AI image generation (lib/generate.js) ---
+  // AI Horde: anonymous key "0000000000" free hai (koi signup nahi).
+  // Registered key do to queue priority badh jaati hai (free registration).
+  hordeApiKey: process.env.HORDE_API_KEY || "0000000000",
+  // /gen ke liye default style (anime, realistic, selfie, cute, cyberpunk...)
+  genDefaultStyle: process.env.GEN_DEFAULT_STYLE || "anime",
+  // AI Horde kitni der wait kare (ms). Anonymous queue lambi hoti hai.
+  genTimeoutMs: Number(process.env.GEN_TIMEOUT_MS) || 75000,
+  // AI Horde image size (max 576 SFW / 768 NSFW anonymous par)
+  genWidth: Number(process.env.GEN_WIDTH) || 512,
+  genHeight: Number(process.env.GEN_HEIGHT) || 512,
+  // AI Horde allow karo? false = sirf Pollinations (instant URL, no wait)
+  genUseHorde: String(process.env.GEN_USE_HORDE || "true").toLowerCase() !== "false",
+  // Photo generate karne ka cooldown per user (ms) — abuse se bachne ke liye
+  genCooldownMs: Number(process.env.GEN_COOLDOWN_MS) || 45000,
+
   // --- 18+ Channels ---
   nsfwChannelNames: (process.env.NSFW_CHANNEL_NAMES || "18plus")
     .split(",")

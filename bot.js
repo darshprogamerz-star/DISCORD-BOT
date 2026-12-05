@@ -18,6 +18,7 @@ const {
   ButtonStyle,
   EmbedBuilder,
   ActivityType,
+  AttachmentBuilder,
 } = require("discord.js");
 const http = require("http");
 const fs = require("fs");
@@ -27,6 +28,7 @@ const config = require("./config");
 const store = require("./lib/store");
 const P = require("./lib/personality");
 const M = require("./lib/media");
+const GEN = require("./lib/generate");
 const V = require("./lib/voice");
 const G = require("./lib/games");
 
@@ -936,6 +938,52 @@ const commandBuilders = [
     .setName("nsfwsources")
     .setDescription("NSFW ke kaunse sources active hain (debug) 🔍"),
 
+  // --- FREE AI image generation (lib/generate.js) ---
+  new SlashCommandBuilder()
+    .setName("gen")
+    .setDescription("AI se photo banao — jo chaho likho 🎨")
+    .addStringOption((o) =>
+      o
+        .setName("kya")
+        .setDescription("Kaisi photo? (e.g. 'anime girl in pink hoodie, cafe mein')")
+        .setRequired(true)
+        .setMaxLength(300)
+    )
+    .addStringOption((o) =>
+      o
+        .setName("style")
+        .setDescription("Kis style mein?")
+        .setRequired(false)
+        .addChoices(
+          { name: "🌸 Anime", value: "anime" },
+          { name: "📷 Realistic", value: "realistic" },
+          { name: "🤳 Selfie", value: "selfie" },
+          { name: "🖼️ Portrait", value: "portrait" },
+          { name: "🎨 Digital Art", value: "art" },
+          { name: "💖 Cute/Kawaii", value: "cute" },
+          { name: "🌃 Cyberpunk", value: "cyber" },
+          { name: "✨ Fantasy", value: "fantasy" },
+          { name: "📼 Retro 90s Anime", value: "retro" },
+          { name: "✏️ Sketch", value: "sketch" },
+          { name: "🎬 Cinematic", value: "cinematic" },
+          { name: "🇰🇷 Korean Manhwa", value: "korean" },
+          { name: "🍡 Chibi", value: "chibi" },
+          { name: "💧 Watercolor", value: "watercolor" },
+          // ── NSFW styles (sirf 18+ channel mein chalti hain) ──
+          { name: "🔞 NSFW Anime", value: "nsfw_anime" },
+          { name: "🔞 NSFW Realistic", value: "nsfw_real" },
+          { name: "🔞 NSFW Art", value: "nsfw_art" },
+          { name: "🔞 NSFW Hentai", value: "nsfw_hentai" },
+          { name: "🔞 NSFW Soft", value: "nsfw_soft" }
+        )
+    )
+    .addBooleanOption((o) =>
+      o.setName("fast").setDescription("Jaldi chahiye? (quality thodi kam)").setRequired(false)
+    ),
+  new SlashCommandBuilder()
+    .setName("genstyles")
+    .setDescription("AI photo ke saare styles dekho 🎨"),
+
   ...Object.keys(ACTIONS).map(actionCommand),
 ];
 
@@ -1350,6 +1398,7 @@ async function handleCommand(interaction) {
       .addFields(
         { name: "💬 Chat", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
         { name: "🌸 Images/GIFs", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
+        { name: "🎨 AI Photo Banao", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho", inline: false },
         { name: "🎲 Random Action", value: "`/act` — koi bhi action GIF", inline: false },
         { name: "🤗 Actions (59!)", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
         { name: "🎲 Games", value: "`/8ball`, `/truth`, `/dare`, `/truthordare`, `/wouldyourather`, `/neverhaveiever`, `/ship`, `/trivia`, `/animeguess`", inline: false },
@@ -1357,7 +1406,7 @@ async function handleCommand(interaction) {
         { name: "💞 Relationship", value: "`/birthday`, `/anniversary`, `/date`, `/roleplay`", inline: false },
         { name: "🛠️ Utility", value: "`/remind`, `/reminders`, `/afk`, `/study`, `/stats`, `/voice`, `/autoreact`", inline: false }
       )
-      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 42} commands, sab tumhare liye` });
+      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 44} commands, sab tumhare liye` });
     return interaction.reply({ embeds: [embed] });
   }
   if (cmd === "stats") {
@@ -1591,6 +1640,113 @@ async function handleCommand(interaction) {
     if (!url) return interaction.editReply("Cuddle GIF nahi mili 🥺");
     return interaction.editReply({ content: "Aa jao, cuddle karein 🫂💕", files: [url] });
   }
+  if (cmd === "gen") {
+    const idea = interaction.options.getString("kya");
+    const style = interaction.options.getString("style") || config.genDefaultStyle;
+    const fast = interaction.options.getBoolean("fast") || false;
+
+    if (!idea || !idea.trim()) {
+      return interaction.reply({ content: "Kya banana hai? Thoda likho na~ 🎨", ephemeral: true });
+    }
+
+    await interaction.deferReply();
+
+    const isNsfwCh = isAdultAllowed(interaction.channel);
+    const isNsfwStyle = String(style || "").toLowerCase().startsWith("nsfw");
+
+    // NSFW style sirf 18+ channel mein
+    if (isNsfwStyle && !isNsfwCh) {
+      return interaction.editReply({
+        content: "🙈 NSFW style sirf 18+ channel mein chalega jaan. Yahan SFW style try karo — `style: anime` waghera.",
+      });
+    }
+
+    const useHorde = config.genUseHorde && !fast;
+    let result = null;
+    let note = "";
+
+    try {
+      if (isNsfwStyle) {
+        // ── NSFW: sirf AI Horde (baaki sab filter lagate hain) ──
+        await interaction.editReply({
+          content: "🔥 Photo bana rahi hoon... AI Horde queue mein hai, thoda wait~",
+          embeds: [],
+        });
+        result = await GEN.generateNsfw(idea, style, {
+          width: config.genWidth,
+          height: config.genHeight,
+          timeoutMs: Math.max(config.genTimeoutMs, 120000),
+        });
+        if (!result) note = "\n*⚠️ Horde busy thi ya image censor ho gayi — thodi der baad phir try karo*";
+      } else if (useHorde) {
+        await interaction.editReply({
+          content: "🎨 Photo bana rahi hoon... thoda wait karo na~ *(AI Horde queue mein hai)*",
+          embeds: [],
+        });
+        result = await GEN.generateSfw(idea, style, {
+          fast: false,
+          width: config.genWidth,
+          height: config.genHeight,
+          timeoutMs: config.genTimeoutMs,
+        });
+        if (result && result.source === "pollinations") {
+          note = "\n*⚡ Horde busy thi, Pollinations se instant bana di*";
+        }
+      } else {
+        result = GEN.generateSfw(idea, style, { fast: true });
+      }
+    } catch (e) {
+      console.warn("[gen] fail:", e.message);
+    }
+
+    if (!result) {
+      return interaction.editReply({
+        content: isNsfwStyle
+          ? "😢 NSFW photo nahi ban payi jaan... AI Horde queue lambi hai. 1-2 minute baad phir try karo."
+          : "😢 Photo nahi ban payi jaan... thodi der baad try karo, ya `/gen` mein `fast: true` laga do.",
+      });
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(0xff6b9d)
+      .setTitle("🎨 Meri banayi photo")
+      .setDescription(`**"${idea.slice(0, 180)}"**\n*Style: ${result.style}*${note}`)
+      .setFooter({ text: `via ${result.source} • free AI ✨` });
+
+    const files = [];
+    if (result.buffer) {
+      files.push(new AttachmentBuilder(result.buffer, { name: `mechan-gen.${result.ext || "jpg"}` }));
+      embed.setImage(`attachment://mechan-gen.${result.ext || "jpg"}`);
+    } else if (result.url) {
+      embed.setImage(result.url);
+    }
+
+    return interaction.editReply({ content: "", embeds: [embed], files });
+  }
+
+  if (cmd === "genstyles") {
+    const sfw = GEN.styleList(false);
+    const nsfwL = GEN.styleList(true);
+    const chunks = [];
+    for (let i = 0; i < sfw.length; i += 7) {
+      chunks.push(sfw.slice(i, i + 7).map((x) => `\`${x.key}\` — ${x.label}`).join("\n"));
+    }
+    return interaction.reply({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xff6b9d)
+          .setTitle("🎨 AI Photo Styles")
+          .setDescription("**Normal styles:**\n" + chunks.join("\n") + "\n\n**NSFW styles** *(sirf NSFW channel mein):*\n" + nsfwL.map((x) => `\`${x.key}\``).join(", "))
+          .addFields({
+            name: "Kaise use kare",
+            value: "`/gen kya: anime girl in cafe style: anime`\n`/gen kya: sunset beach style: realistic fast: true`",
+          })
+          .setFooter({ text: "Sab free • Pollinations + AI Horde" }),
+      ],
+      ephemeral: true,
+    });
+  }
+
   if (cmd === "nsfwsources") {
     const lines = [
       "**1. Purrbot** — koi key nahi 🔑❌ (primary)",
