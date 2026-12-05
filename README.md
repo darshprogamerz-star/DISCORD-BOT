@@ -58,122 +58,63 @@ jaye to bot khud force add karta hai.
 
 **Next 🔄 button** har image par — ek hi pic repeat nahi hoti.
 
-### ⏰ Render spin-down se bachao (cron / UptimeRobot)
+### 🌐 Web URL — bas ek link
 
-Render free tier **15 minute idle** ke baad so jaata hai. Phir pehla request
-**30–60 second** leta hai (cold start) — us dauran browser mein "not found"
-ya timeout aa sakta hai.
-
-#### ✅ Sahi cron URL
-
-| Endpoint | Kya return karta | Use karo |
-|---|---|---|
-| **`/ping`** | `pong` (plain text) | ⭐ **BEST** — sabse fast |
-| `/keepalive` | `pong` | ✅ same |
-| `/status` | `pong` | ✅ same |
-| `/healthz` | JSON | ✅ (thoda slow) |
-| `/mem` | RAM JSON | ✅ debug ke liye |
-| `/` | landing page | ❌ HTML build karta hai |
+Bot chalu hone par ek hi URL hai:
 
 ```
-👉 https://your-app.onrender.com/ping
+👉 https://mechan.onrender.com/
 ```
 
-#### Cron job setup
+Bas. **Koi `/ping`, `/healthz`, `/mem` yaad rakhne ki zaroorat nahi.**
 
-| Free service | Interval | Note |
-|---|---|---|
-| **cron-job.org** | 5 min | ⭐ free, reliable |
-| **UptimeRobot** | 5 min | free plan, 50 monitors |
-| **Render Cron Job** | — | paid only |
+| Path | Kya hota hai |
+|---|---|
+| `/` | ✅ Mechan page — status, uptime, ping |
+| `/kuch-bhi` | ✅ **wahi page** (404 kabhi nahi) |
+| `/ping` | ✅ wahi page |
+| `/favicon.ico` | 204 (silent) |
 
-**Important:** har **5 minute** par hit karo — Render 15 min par sota hai,
-to 5 min safe margin hai.
+Page par live dikhta hai:
+- 🟢 **online** / 🟡 connecting / 🔴 offline
+- Uptime (`2h 15m`)
+- WebSocket ping (`37ms`)
 
-#### ⚠️ Common mistake
+#### Render spin-down (15 min idle)
 
-```
-❌ https://your-app.onrender.com/PING        ← uppercase
-❌ https://your-app.onrender.com/ping/abc    ← extra path
-✅ https://your-app.onrender.com/ping        ← ye use karo
-```
+Render free tier 15 min idle ke baad sota hai — phir pehla request 30–60s
+leta hai (**cold start**). Us dauran page dhire khulta hai, par **404 kabhi
+nahi** aata.
 
-Unknown path par bhi **404 nahi**, friendly landing page aata hai.
+Bachna ho to koi bhi free uptime service **`https://mechan.onrender.com/`**
+par 5 min ka monitor laga do:
 
-#### Har path jo kaam karta hai
+| Free service | Interval |
+|---|---|
+| **cron-job.org** | 5 min |
+| **UptimeRobot** | 5 min |
 
-```
-/              → landing page (200, kabhi fail nahi)
-/ping          → "pong"          ← cron ke liye
-/keepalive     → "pong"
-/status        → "pong"
-/healthz       → JSON status
-/health        → JSON status
-/ready         → JSON (503 if offline)
-/envcheck      → env vars check (bina deploy)
-/mem           → RAM usage JSON
-/cokhi-bhi     → landing page (404 nahi)
-```
+> 💡 Bas root URL daalo — koi path nahi. Dono kaam karenge.
 
 ---
 
-### 🧠 Memory & `/mem` — RAM kahan ja raha hai
+### 🧠 Memory — bot halka rehta hai
 
-Bot Render ke **512 MB** par chalta hai. Leak se bachne ke liye:
+Render free tier = **512 MB RAM**. Bot isme aaram se chalta hai:
 
-#### Auto-sweep (har 5 min)
+**Auto-sweep (har 5 min)**
 
-| Map | Cleanup |
+| Kya | Cleanup |
 |---|---|
 | `rateBuckets` | 60s se purane timestamps |
 | `gifCooldown` | 1h se purane entries |
 | `sessions` | expired roleplay/date |
-| `store.channels` | khaali history keys + 40+ messages ki trim |
+| `store.channels` | khaali history keys + 40+ msg trim |
 
-#### Memory alarm (har 2 min)
+**Alarm (har 2 min)** — `380 MB+` warning · `450 MB+` forced sweep
 
-```
-380 MB+  → ⚠️ warning log
-450 MB+  → 🚨 MEMORY HIGH + forced sweep
-```
-
-#### `/mem` endpoint
-
-```
-👉 https://your-app.onrender.com/mem
-```
-
-```json
-{
-  "rss_mb": 124.5,
-  "heapUsed_mb": 48.2,
-  "limit_mb": 512,
-  "usagePct": 24,
-  "inMemoryMaps": { "rateBuckets": 12, "gifCooldown": 3, "sessions": 1 },
-  "store": { "channelHistoryKeys": 45, "users": 30 }
-}
-```
-
-`usagePct` **60% se neeche** rehna chahiye.
-
----
-
-### 🗄️ Web Panel — ARCHIVED
-
-Web control panel **temporarily hata diya gaya** hai (RAM/storage bachane ke liye
-user request par). Code safe hai:
-
-```
-archive/webpanel/webpanel.js      ← poora code (1019 lines)
-archive/webpanel/README.md        ← 3-step restore guide
-```
-
-**Restore karna ho to** `archive/webpanel/README.md` kholo — exact 4 line
-changes likhe hain jo `bot.js` mein karne hain.
-
-> 💡 Panel ka actual footprint **~1.4 MB** tha (512 MB ka 0.27%).
-> Bot offline hone ki wajah panel nahi thi — `rateBuckets`, `gifCooldown`,
-> aur `store.channels` history ka leak tha, jo ab fix hai.
+> RAM badhne lage to Render logs mein `🧹 memory sweep: N entries hataye`
+> dikhega.
 
 ---
 
@@ -397,7 +338,7 @@ Bot message ka **emotion detect** karke matching GIF khud bhejta hai — chahe L
 | Build Command | `npm install --omit=dev` |
 | Start Command | `node bot.js` |
 | Instance | **Free** |
-| Health Check Path | `/healthz` |
+| Health Check Path | `/` |
 
 ---
 
@@ -406,15 +347,14 @@ Bot message ka **emotion detect** karke matching GIF khud bhejta hai — chahe L
 Render free service **15 min idle** par so jaati hai. Discord connection outbound
 hai, Render usko traffic nahi ginta → bot so sakta hai.
 
-1. Render se URL copy: `https://mechan-discord-bot.onrender.com`
+1. Render se apna URL copy karo: `https://mechan.onrender.com`
 2. [uptimerobot.com](https://uptimerobot.com) → free account
-3. **+ Add New Monitor** → **HTTP(s)** → URL `https://.../healthz` → **5 min**
+3. **+ Add New Monitor** → **HTTP(s)** → URL `https://mechan.onrender.com/` → **5 min**
 4. Done — bot 24/7 jagta rahega
 
-Endpoints:
-- `/healthz` — hamesha `200` (health check + UptimeRobot)
-- `/ready` — `200` sirf jab Discord connect ho
-- `/` — "Mechan is alive 💕"
+Bas **root URL** daalo (`/`). Koi extra path nahi.
+
+Page par live status dikhta hai — 🟢 online / 🟡 connecting / 🔴 offline.
 
 ---
 
@@ -439,7 +379,7 @@ cp .env.example .env          # tokens daalo
 node --env-file=.env bot.js
 ```
 
-Health: `http://localhost:3000/healthz`
+Kholo: `http://localhost:3000/`
 
 ---
 

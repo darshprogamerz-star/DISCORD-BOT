@@ -14,9 +14,8 @@ services:
     buildCommand: npm install --omit=dev
     startCommand: node bot.js
     autoDeploy: true
-    # /ping = "pong" — sabse fast aur reliable.
-    # /healthz bhi chalta hai par JSON build karta hai (thoda slow).
-    healthCheckPath: /ping
+    # "/" — bas yahi ek URL hai. Har path par wahi page aata hai.
+    healthCheckPath: /
     envVars:
       # --- Zaroori secrets (deploy ke waqt Render puchhega) ---
       - key: DISCORD_TOKEN

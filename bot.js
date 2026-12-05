@@ -168,169 +168,87 @@ function liveStatus() {
 function startHealthServer() {
   const port = Number(process.env.PORT) || 3000;
 
-  const server = http.createServer(async (req, res) => {
-    // ── Favicon — browser har page par maangta hai, 404 spam roko ──
+  // ============================================================
+  //  WEB SERVER — sirf ek URL
+  //  https://mechan.onrender.com/
+  //
+  //  ⚠️ Koi /ping, /healthz, /mem ya aur kuch nahi.
+  //  Kisi bhi path par wahi ek page aata hai (404 kabhi nahi).
+  //  Render ka health check bhi "/" hi hai.
+  // ============================================================
+
+  // ── Landing page — hamesha 200 ──
+  const page = () => {
+    const L = liveStatus();
+    const icon = L.ready
+      ? "\u2705"
+      : L.status === "reconnecting" || L.status === "connecting"
+        ? "\u23f3"
+        : "\u274c";
+    const label = L.ready ? "online" : L.status;
+    const uptime = Math.round(process.uptime());
+    const h = Math.floor(uptime / 3600);
+    const m = Math.floor((uptime % 3600) / 60);
+    const uptimeStr = h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m` : `${uptime}s`;
+
+    return (
+      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>Mechan</title>' +
+      '<link rel="icon" href="data:,">' +
+      '<style>*{margin:0;padding:0;box-sizing:border-box}' +
+      'body{min-height:100vh;display:grid;place-items:center;background:#0f0a14;' +
+      'color:#f5e8f0;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}' +
+      'h1{font-size:3rem;background:linear-gradient(90deg,#ff6b9d,#c084fc);' +
+      '-webkit-background-clip:text;background-clip:text;color:transparent;' +
+      'margin-bottom:22px;letter-spacing:.5px}' +
+      '.s{display:inline-flex;align-items:center;gap:9px;padding:9px 20px;' +
+      'border-radius:999px;font-size:14px;font-weight:600;' +
+      (L.ready
+        ? 'background:rgba(52,211,153,.12);color:#6ee7b7;border:1px solid rgba(52,211,153,.28)'
+        : L.status === "reconnecting" || L.status === "connecting"
+          ? 'background:rgba(251,191,36,.12);color:#fcd34d;border:1px solid rgba(251,191,36,.28)'
+          : 'background:rgba(248,113,113,.12);color:#fca5a5;border:1px solid rgba(248,113,113,.28)') +
+      '}' +
+      '.m{margin-top:16px;color:#7d6b85;font-size:12px;line-height:2}' +
+      '</style></head><body><div>' +
+      '<h1>Mechan \ud83d\udc95</h1>' +
+      '<div class="s">' + icon + ' ' + label + '</div>' +
+      '<div class="m">uptime ' + uptimeStr +
+      (L.wsPing >= 0 ? ' \u00b7 ' + L.wsPing + 'ms' : '') +
+      '</div>' +
+      '</div></body></html>'
+    );
+  };
+
+  const server = http.createServer((req, res) => {
+    // Browser har page par favicon maangta hai — 204 se chup karao
     if (req.url === "/favicon.ico" || req.url === "/apple-touch-icon.png") {
       res.writeHead(204, { "Cache-Control": "public, max-age=604800" });
       return res.end();
     }
 
-    // ── Health / root ──
-    const live = liveStatus();
-    const status = JSON.stringify({
-      status: live.ready ? "ok" : live.status,
-      bot: client.user ? client.user.tag : "connecting",
-      uptimeSec: Math.round(process.uptime()),
-      guilds: client.guilds?.cache?.size || 0,
-      wsPing: live.wsPing,
-      disconnects: live.disconnects,
-      reconnects: live.reconnects,
-      lastError: live.lastError,
-    });
-    const u = req.url || "/";
-    if (u === "/healthz" || u === "/health") {
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      return res.end(status);
-    }
-    if (u === "/ready") {
-      const live = liveStatus();
-      res.writeHead(live.ready ? 200 : 503, { "Content-Type": "application/json" });
-      return res.end(status);
-    }
-    // ── /mem — RAM kahan ja raha hai (live, bina deploy) ──
-    if (u === "/mem") {
-      const m = process.memoryUsage();
-      const mb = (b) => Math.round((b / 1048576) * 10) / 10;
-      let chanKeys = 0, users = 0;
-      try {
-        const d = store.get();
-        chanKeys = Object.keys(d.channels || {}).length;
-        users = Object.keys(d.users || {}).length;
-      } catch {}
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      return res.end(JSON.stringify({
-        rss_mb: mb(m.rss),
-        heapUsed_mb: mb(m.heapUsed),
-        heapTotal_mb: mb(m.heapTotal),
-        external_mb: mb(m.external),
-        limit_mb: 512,
-        usagePct: Math.round((m.rss / 536870912) * 100),
-        inMemoryMaps: {
-          rateBuckets: rateBuckets.size,
-          gifCooldown: gifCooldown.size,
-          sessions: sessions.size,
-          studyTimers: studyTimers.size,
-        },
-        store: { channelHistoryKeys: chanKeys, users },
-        uptimeSec: Math.round(process.uptime()),
-        note: "5 min mein auto-sweep chalta hai. 450MB+ par alarm bajta hai.",
-      }, null, 2));
-    }
-
-    // ── /envcheck — Render par env vars sahi hain? (bina deploy) ──
-    if (u === "/envcheck") {
-      const tok = config.discordToken || "";
-      const llm = config.llmApiKey || "";
-      const checks = {
-        DISCORD_TOKEN: !tok ? "MISSING"
-          : /your-|here$/i.test(tok) ? "PLACEHOLDER"
-          : tok.length < 50 ? `TOO_SHORT (${tok.length})`
-          : tok.split(".").length !== 3 ? `BAD_FORMAT (${tok.split(".").length} parts)`
-          : "OK",
-        LLM_API_KEY: !llm ? "MISSING"
-          : /your-|here$/i.test(llm) ? "PLACEHOLDER"
-          : "OK",
-        PORT: process.env.PORT ? "OK" : "default 3000",
-      };
-      const hint = [];
-      if (checks.DISCORD_TOKEN !== "OK") {
-        hint.push("discord.com/developers → Applications → your app → Bot → Reset Token");
-        hint.push("Render → Environment → DISCORD_TOKEN → paste → Save");
-      }
-      if (checks.LLM_API_KEY !== "OK") {
-        hint.push("console.groq.com/keys → free key");
-        hint.push("Render → Environment → LLM_API_KEY → paste");
-      }
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      return res.end(JSON.stringify({
-        checks,
-        allOk: Object.values(checks).every((v) => v === "OK" || v.startsWith("default")),
-        botState: liveStatus().status,
-        discordTag: client.user ? client.user.tag : null,
-        lastError: conn.lastError,
-        hints: hint,
-        tokenPreview: tok ? tok.slice(0, 6) + "…" + tok.slice(-4) : null,
-      }, null, 2));
-    }
-
-    // ── Uptime cron ke liye — halka, fast, 100% reliable ──
-    if (u === "/ping" || u === "/ping/" || u === "/keepalive" || u === "/status") {
-      res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
-      return res.end("pong");
-    }
-    // ── Root: hamesha 200, kabhi 404 nahi ──
-    // Cron job / UptimeRobot jo bhi path hit kare, ye page serve hoga.
+    // ⚠️ Baaki SAB kuch — wahi ek page.
+    // /ping, /healthz, /mem, /random-kuch-bhi → sab yahi.
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
     });
-    res.end(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>Mechan \u2014 alive</title>' +
-      '<link rel="icon" href="data:,">' +
-      '<style>*{box-sizing:border-box;margin:0;padding:0}' +
-      'body{min-height:100vh;display:grid;place-items:center;background:#0f0a14;' +
-      'color:#f5e8f0;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}' +
-      'h1{font-size:2.4rem;background:linear-gradient(90deg,#ff6b9d,#c084fc);' +
-      '-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:10px}' +
-      'p{color:#a08ba8;font-size:14px;line-height:1.8}' +
-      'a{color:#ff6b9d;text-decoration:none;font-weight:600}' +
-      'a:hover{text-decoration:underline}' +
-      '.b{display:inline-block;margin-top:20px;padding:12px 26px;border-radius:11px;' +
-      'background:linear-gradient(90deg,#ff6b9d,#c084fc);color:#fff!important;font-weight:700}</style>' +
-      '</head><body><div>' +
-      '<h1>Mechan \ud83d\udc95</h1>' +
-      (() => {
-        const L = liveStatus();
-        const icon = L.ready ? '\u2705' : (L.status === 'reconnecting' || L.status === 'connecting') ? '\u23f3' : '\u274c';
-        const label = L.ready ? 'online' : L.status;
-        return '<p style="font-size:15px">' + icon + ' <b>' + label + '</b><br>' +
-               '<small>uptime ' + Math.round(process.uptime()) + 's' +
-               (L.wsPing >= 0 ? ' \u00b7 ping ' + L.wsPing + 'ms' : '') +
-               (L.disconnects ? ' \u00b7 ' + L.disconnects + ' disconnects' : '') +
-               '</small></p>';
-      })() +
-      '<p style="margin-top:18px;font-size:12px">' +
-      '<a href="/envcheck">env check</a> \u00b7 ' +
-      '<a href="/mem">memory</a> \u00b7 ' +
-      '<a href="/healthz">health</a></p>' +
-      '<p style="margin-top:10px;font-size:11px;opacity:.45">panel archived</p>' +
-      '</div></body></html>'
-    );
+    res.end(page());
   });
 
-  // Agar koi request handler crash kare to server na mare
+  // Koi request crash kare to server na mare
   server.on("clientError", (err, socket) => {
     if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
   });
 
-  // ── Port bind — fatal nahi hona chahiye ──
-  // Render PORT dega, par agar purana instance abhi band ho raha ho
-  // to EADDRINUSE aa sakta hai. Us case mein bot ko marna nahi chahiye —
-  // Discord connection zyada zaroori hai.
+  // ── Port bind — fatal nahi ──
   let bindRetries = 0;
-  const bind = () => {
-    server.listen(port, "0.0.0.0");
-  };
+  const bind = () => server.listen(port, "0.0.0.0");
 
   server.on("listening", () => {
-    console.log(`🌐 Health server — port ${port}`);
-    console.log(`   /            → landing page (hamesha 200)`);
-    console.log(`   /ping        → "pong" (cron ke liye, fastest)`);
-    console.log(`   /envcheck    → env vars check (bina deploy)`);
-    console.log(`   /mem         → RAM usage JSON`);
-    console.log(`   /healthz     → JSON status`);
+    console.log(`🌐 Server chalu — port ${port}`);
+    console.log(`   https://mechan.onrender.com/  ← bas yahi`);
   });
 
   server.on("error", (err) => {
@@ -342,10 +260,10 @@ function startHealthServer() {
       return;
     }
     if (err.code === "EADDRINUSE") {
-      console.error(`❌ Port ${port} 60s baad bhi busy — bot chalta rahega, health server ke bina`);
-      return; // ❌ process.exit NAHI — Discord connection zinda rahe
+      console.error(`❌ Port ${port} busy — bot chalta rahega, server ke bina`);
+      return;
     }
-    console.error("❌ Health server error:", err.message);
+    console.error("❌ Server error:", err.message);
   });
 
   bind();
