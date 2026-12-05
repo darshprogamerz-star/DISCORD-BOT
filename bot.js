@@ -6,6 +6,32 @@
 //  TTS: Google (free, no key) | STT: Groq Whisper (free tier)
 // ============================================================
 
+const fs = require("fs");
+
+// ── .env auto-load (zero dependency) ──
+// Render par env vars dashboard se aate hain, local par .env se.
+// Agar .env hai aur var already set nahi hai, to load karo.
+try {
+  const envPath = require("path").join(__dirname, ".env");
+  if (fs.existsSync(envPath)) {
+    for (const raw of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq < 1) continue;
+      const k = line.slice(0, eq).trim();
+      let v = line.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1);
+      }
+      if (!process.env[k]) process.env[k] = v;
+    }
+    console.log("📄 .env file load hui");
+  }
+} catch (e) {
+  console.warn("⚠️ .env load fail:", e.message);
+}
+
 const {
   Client,
   GatewayIntentBits,
@@ -21,7 +47,6 @@ const {
   AttachmentBuilder,
 } = require("discord.js");
 const http = require("http");
-const fs = require("fs");
 const os = require("os");
 const OpenAI = require("openai");
 const config = require("./config");
@@ -36,8 +61,39 @@ const G = require("./lib/games");
 // ============================================================
 //  CRASH GUARDS
 // ============================================================
-process.on("unhandledRejection", (e) => console.error("⚠️ unhandledRejection:", e?.message || e));
-process.on("uncaughtException", (e) => console.error("⚠️ uncaughtException:", e?.message || e));
+// ============================================================
+//  CRASH HANDLERS
+//  ⚠️ Pehle uncaughtException ko sirf log karta tha → process
+//  zinda rehta tha par bot zombie ban jaata tha (Discord se
+//  connection gaya, par Render ko laga "chal raha hai").
+//  Ab: log karo + exit karo → Render restart karega.
+// ============================================================
+let crashCount = 0;
+const MAX_CRASHES = 5;
+
+process.on("unhandledRejection", (e) => {
+  console.error("⚠️ unhandledRejection:", e?.message || e);
+  if (process.env.STRICT_CRASH === "true") process.exit(1);
+});
+
+process.on("uncaughtException", (e) => {
+  crashCount++;
+  console.error(`💥 uncaughtException (${crashCount}/${MAX_CRASHES}):`, e?.message || e);
+  if (e?.stack) console.error(e.stack.split("\n").slice(0, 6).join("\n"));
+
+  // Fatal cheezein — turant exit, restart zaroori
+  const msg = String(e?.message || e);
+  const fatal =
+    /EACCES|ENOMEM|out of memory|Cannot find module/i.test(msg) ||
+    crashCount >= MAX_CRASHES;
+
+  if (fatal) {
+    console.error("❌ Fatal — process exit (Render restart karega)");
+    process.exit(1);
+  }
+  // Chhoti error — 2s baad bhi zinda hai to chalta rahe
+  console.error("   (non-fatal — chalta rahega)");
+});
 
 // ============================================================
 //  LLM
@@ -167,6 +223,44 @@ function startHealthServer() {
       res.writeHead(live.ready ? 200 : 503, { "Content-Type": "application/json" });
       return res.end(status);
     }
+    // ── /envcheck — Render par env vars sahi hain? (bina deploy) ──
+    if (u === "/envcheck") {
+      const tok = config.discordToken || "";
+      const llm = config.llmApiKey || "";
+      const checks = {
+        DISCORD_TOKEN: !tok ? "MISSING"
+          : /your-|here$/i.test(tok) ? "PLACEHOLDER"
+          : tok.length < 50 ? `TOO_SHORT (${tok.length})`
+          : tok.split(".").length !== 3 ? `BAD_FORMAT (${tok.split(".").length} parts)`
+          : "OK",
+        LLM_API_KEY: !llm ? "MISSING"
+          : /your-|here$/i.test(llm) ? "PLACEHOLDER"
+          : "OK",
+        PANEL_PASSWORD: (process.env.PANEL_PASSWORD || "").length >= 8 ? "OK"
+          : (process.env.PANEL_PASSWORD ? "TOO_SHORT" : "MISSING"),
+        PORT: process.env.PORT ? "OK" : "default 3000",
+      };
+      const hint = [];
+      if (checks.DISCORD_TOKEN !== "OK") {
+        hint.push("discord.com/developers → Applications → your app → Bot → Reset Token");
+        hint.push("Render → Environment → DISCORD_TOKEN → paste → Save");
+      }
+      if (checks.LLM_API_KEY !== "OK") {
+        hint.push("console.groq.com/keys → free key");
+        hint.push("Render → Environment → LLM_API_KEY → paste");
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({
+        checks,
+        allOk: Object.values(checks).every((v) => v === "OK" || v.startsWith("default")),
+        botState: liveStatus().status,
+        discordTag: client.user ? client.user.tag : null,
+        lastError: conn.lastError,
+        hints: hint,
+        tokenPreview: tok ? tok.slice(0, 6) + "…" + tok.slice(-4) : null,
+      }, null, 2));
+    }
+
     // ── Uptime cron ke liye — halka, fast, 100% reliable ──
     if (u === "/ping" || u === "/ping/" || u === "/keepalive" || u === "/status") {
       res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
@@ -220,13 +314,40 @@ function startHealthServer() {
     if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
   });
 
-  server.listen(port, "0.0.0.0", () => {
+  // ── Port bind — fatal nahi hona chahiye ──
+  // Render PORT dega, par agar purana instance abhi band ho raha ho
+  // to EADDRINUSE aa sakta hai. Us case mein bot ko marna nahi chahiye —
+  // Discord connection zyada zaroori hai.
+  let bindRetries = 0;
+  const bind = () => {
+    server.listen(port, "0.0.0.0");
+  };
+
+  server.on("listening", () => {
     console.log(`🌐 Health server — port ${port}`);
     console.log(`   /            → landing page (hamesha 200)`);
     console.log(`   /ping        → "pong" (cron ke liye, fastest)`);
+    console.log(`   /envcheck    → env vars check (bina deploy)`);
     console.log(`   /healthz     → JSON status`);
     console.log(`   /panel       → control panel ${process.env.PANEL_PASSWORD ? "" : "(⚠️ PANEL_PASSWORD set nahi!)"}`);
   });
+
+  server.on("error", (err) => {
+    if (err.code === "EADDRINUSE" && bindRetries < 6) {
+      bindRetries++;
+      const wait = 2000 * bindRetries;
+      console.warn(`⚠️ Port ${port} busy — ${wait / 1000}s baad retry (${bindRetries}/6)`);
+      setTimeout(bind, wait);
+      return;
+    }
+    if (err.code === "EADDRINUSE") {
+      console.error(`❌ Port ${port} 60s baad bhi busy — bot chalta rahega, health server ke bina`);
+      return; // ❌ process.exit NAHI — Discord connection zinda rahe
+    }
+    console.error("❌ Health server error:", err.message);
+  });
+
+  bind();
   return server;
 }
 
@@ -2366,12 +2487,83 @@ setInterval(async () => {
 // ============================================================
 //  BOOT
 // ============================================================
+// ============================================================
+//  BOOT DIAGNOSTICS — Render logs mein exact problem dikhe
+// ============================================================
+function bootDiagnostics() {
+  const line = "═".repeat(58);
+  console.log(`\n${line}`);
+  console.log("🚀 MECHAN BOOT");
+  console.log(line);
+
+  const tok = config.discordToken || "";
+  const llm = config.llmApiKey || "";
+
+  // ── Discord token ──
+  if (!tok) {
+    console.error("❌ DISCORD_TOKEN: MISSING");
+    console.error("   → Render → Environment → Add: DISCORD_TOKEN");
+  } else if (/your-|here$|^x+$/i.test(tok)) {
+    console.error(`❌ DISCORD_TOKEN: PLACEHOLDER lag raha hai (${tok.slice(0, 8)}…)`);
+    console.error("   → Asli token daalo: discord.com/developers → Bot → Reset Token");
+  } else if (tok.length < 50 || !/^[A-Za-z0-9_\-.]+$/.test(tok)) {
+    console.error(`❌ DISCORD_TOKEN: format galat (${tok.length} chars, 70+ chahiye)`);
+    console.error("   → Token copy karte waqt space/newline aa gaya?");
+  } else {
+    // 3 parts hone chahiye (base64.base64.base64)
+    const parts = tok.split(".");
+    const looksValid = parts.length === 3;
+    console.log(`✅ DISCORD_TOKEN: ${tok.slice(0, 6)}…${tok.slice(-4)} (${tok.length} chars)${looksValid ? "" : " ⚠️ format ajeeb"}`);
+  }
+
+  // ── LLM key ──
+  if (!llm) {
+    console.error("❌ LLM_API_KEY: MISSING");
+    console.error("   → Render → Environment → Add: LLM_API_KEY");
+    console.error("   → Free key: https://console.groq.com/keys");
+  } else if (/your-|here$/i.test(llm)) {
+    console.error(`❌ LLM_API_KEY: PLACEHOLDER (${llm.slice(0, 8)}…)`);
+  } else {
+    console.log(`✅ LLM_API_KEY: ${llm.slice(0, 5)}… (${llm.length} chars)`);
+  }
+
+  // ── Panel ──
+  const pw = process.env.PANEL_PASSWORD || "";
+  if (!pw) {
+    console.warn("⚠️ PANEL_PASSWORD: set nahi — panel locked rahega");
+  } else if (pw.length < 8) {
+    console.warn(`⚠️ PANEL_PASSWORD: chhota hai (${pw.length} chars, 8+ recommended)`);
+  } else {
+    console.log(`✅ PANEL_PASSWORD: set (${pw.length} chars)`);
+  }
+
+  // ── Port ──
+  const port = process.env.PORT || "3000";
+  console.log(`✅ PORT: ${port}`);
+
+  // ── Node ──
+  console.log(`✅ Node ${process.version} on ${process.platform}`);
+
+  // ── Memory ──
+  const mem = process.memoryUsage();
+  const limit = Math.round(require("os").totalmem() / 1048576);
+  console.log(`✅ RAM: ${Math.round(mem.rss / 1048576)}MB used / ${limit}MB total`);
+
+  // ── Data ──
+  console.log(`✅ DATA_DIR: ${process.env.DATA_DIR || "./data"}`);
+
+  console.log(line + "\n");
+  return !!(tok && llm && !/your-|here$/i.test(tok) && !/your-|here$/i.test(llm));
+}
+
 (async () => {
-  if (!config.discordToken || !config.llmApiKey) {
-    console.error("❌ DISCORD_TOKEN ya LLM_API_KEY missing hai — Render Environment Variables!");
-    console.error("   Discord: https://discord.com/developers/applications → Bot → Reset Token");
-    console.error("   LLM: https://console.groq.com/keys (free)");
-    process.exit(1);
+  const ok = bootDiagnostics();
+  if (!ok) {
+    console.error("❌ Boot ruk gaya — upar ki errors fix karo, phir redeploy.");
+    console.error("   Bot 30 sec tak zinda rahega taaki Render logs dikhe…");
+    // Turant exit na karo — Render logs dikhne do, par restart trigger karo
+    setTimeout(() => process.exit(1), 30000);
+    return;
   }
   await store.init();
   startHealthServer();
