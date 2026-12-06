@@ -2016,24 +2016,36 @@ async function handleCommand(interaction) {
     await interaction.deferReply({ ephemeral: true });
 
     const SOURCES = [
+      // ── SFW ──
       ["nekos.best", "SFW img/gif", () => M.fetchNekosBest("waifu")],
-      ["nekosia", "SFW img", () => M.fetchNekosia("catgirl")],
       ["nekosapi v5", "SFW img", () => M.fetchNekosApi("safe")],
-      ["danbooru", "SFW/NSFW img", () => M.fetchDanbooru(null, "g")],
       ["safebooru", "SFW img", () => M.fetchSafebooru(null)],
       ["konachan.net", "SFW img", () => M.fetchKonachanNet()],
-      ["konachan.com", "NSFW img", () => M.fetchKonachan(null)],
       ["purrbot sfw", "SFW img", () => M.fetchPurrbotSfw("neko", "img")],
-      ["purrbot nsfw", "NSFW img", () => M.fetchPurrbotNsfw("neko", false)],
-      ["nekos.moe", "SFW/NSFW", () => M.fetchNekosMoe()],
-      ["nekos.life", "SFW img", () => M.fetchNekosLifeGif()],
       ["pic.re", "SFW HD", () => M.fetchPicRe()],
-      ["nekobot.xyz", "SFW/NSFW", () => M.fetchNekobot("neko")],
       ["gifukai", "SFW GIF", () => M.fetchGifukai("hug")],
       ["otakugifs", "SFW GIF", () => M.fetchOtakugifs("hug")],
       ["purrbot gif", "SFW GIF", () => M.fetchPurrbotGifExtra("hug")],
-      ["waifu.im", "DEAD?", () => M.fetchWaifu(false, false, ["waifu"])],
-      ["waifu.pics", "DEAD?", () => M.fetchWaifuPics("waifu")],
+
+      // ── NSFW — no key ──
+      ["danbooru", "NSFW img", () => M.fetchDanbooruNsfw(null)],
+      ["nekos.moe", "NSFW img", () => M.fetchNekosMoe()],
+      ["konachan.com", "NSFW img", () => M.fetchKonachan(null)],
+      ["purrbot nsfw", "NSFW img/gif", () => M.fetchPurrbotNsfw("neko", false)],
+      ["yande.re", "NSFW img", () => M.fetchYandereNsfw(null)],
+      ["tbib", "NSFW img", () => M.fetchTbibNsfw(null)],
+      ["e621", "NSFW img", () => M.fetchE621Nsfw(null)],
+      ["nekohouse", "NSFW img", () => M.fetchNekohouseNsfw()],
+      ["hitomi", "NSFW img", () => M.fetchHitomiNsfw()],
+      ["nekos.fun", "NSFW img", () => M.fetchNekosFun("lewd")],
+
+      // ── NSFW — key chahiye (key ho to chalega) ──
+      ["gelbooru", "NSFW img", () => M.fetchGelbooruNsfw(null)],
+      ["rule34", "NSFW img", () => M.fetchRule34Nsfw(null)],
+
+      // ── Unstable ──
+      ["nekobot.xyz", "unstable", () => M.fetchNekobot("neko")],
+      ["waifu.im", "CLOSING", () => M.fetchWaifu(true, false)],
     ];
 
     const results = await Promise.all(
@@ -2092,23 +2104,37 @@ async function handleCommand(interaction) {
   }
 
   if (cmd === "nsfwsources") {
-    const lines = [
-      "**1. Purrbot** — koi key nahi 🔑❌ (primary)",
-      "**2. nekos.moe** — koi key nahi, tagged search",
-      "**3. Konachan** — koi key nahi, explicit rated",
-      `**4. waifu.im** — ${config.waifuImToken ? "token ✅ laga hua" : "⚠️ NSFW ke liye token chahiye (optional)"}`,
-      "**5. hmtai** — dead API, backup only",
-      "",
-      `**Current priority:** \`${config.nsfwSource}\``,
-      "**SFW sources:** waifu.im, nekos.best, waifu.pics, purrbot, nekos.life",
-    ];
-    return interaction.reply({
-      embeds: [new EmbedBuilder()
-        .setColor(0xff6b9d)
-        .setTitle("🔞 NSFW Sources Status")
-        .setDescription(lines.join("\n"))],
-      ephemeral: true,
-    });
+    // Poori verified status list — kaunsa chalta hai, kaunsa nahi
+    const st = M.NSFW_SOURCE_STATUS;
+    const meta = M.STATUS_META;
+
+    const byStatus = {};
+    for (const [name, info] of Object.entries(st)) {
+      (byStatus[info.status] = byStatus[info.status] || []).push({ name, ...info });
+    }
+
+    const order = ["alive", "keyed", "weak", "scrape", "banned", "dead", "fake"];
+    const lines = [];
+    for (const status of order) {
+      const arr = byStatus[status];
+      if (!arr || !arr.length) continue;
+      const m = meta[status];
+      lines.push(`\n**${m.emoji} ${m.label}** *(${arr.length})*`);
+      for (const x of arr) {
+        lines.push(`> \`${x.name}\` — ${x.note}`);
+      }
+    }
+
+    const alive = (byStatus.alive || []).length;
+    const total = Object.keys(st).length;
+
+    const embed = new EmbedBuilder()
+      .setColor(0x57f287)
+      .setTitle(`🔞 NSFW Sources: ${alive}/${total} chal rahe hain`)
+      .setDescription(lines.join("\n").slice(0, 4000))
+      .setFooter({ text: "Verified Dec 2026 • /sources = live test" });
+
+    return interaction.reply({ embeds: [embed], ephemeral: true });
   }
 
   // ---------- actions ----------

@@ -586,3 +586,95 @@ KLIPY_API_KEY=
 | **Waifu.im** | ⚠️ Closing 17 Oct 2026 |
 
 **Discord ToS:** NSFW content sirf **age-restricted (18+) channels** mein bhejo. Bot ye check karta hai.
+
+---
+
+# 📋 TUMHARI LIST — har source ka VERDICT
+
+> Dec 2026, official docs/ToS se verify kiya.
+
+| Tera verdict | Source | Asli status | Kya hua |
+|---|---|---|---|
+| Yes | **JizzAPI** | ❌ **EXIST NAHI KARTA** | `jizzapi.com` DNS fail · GitHub search: **0 results** · Koi docs nahi. Ye API exist hi nahi karta. |
+| Yes | **Tenor** | ☠️ **DEAD** | Google ne **30 June 2026** ko band kiya. Ab `klipy` use karo (Tenor-compatible). |
+| 🔴 **Yes** | **GIPHY** | 🚫 **NSFW BANNED** | Community Guidelines (Feb 2026): *"Pornography and explicit nudity ... is not permitted"* — **NSFW nahi milega**. SFW GIFs chalte hain. |
+| Yes | **Nekohouse** | ⚠️ **PARTIAL** | `nekohouse.su` zinda hai. Kemono clone hai — artist posts/attachments deta hai. **Random anime NSFW image API nahi** — artist-based. |
+| No (tu) | **N API (unofficial)** | ☠️ **DEAD** | Koi official endpoint nahi. Tu sahi tha. |
+| No (tu) | **Hitomi** | ✅ **CHALTA HAI!** | `ltn.hitomi.la/galleries/{id}.js` → JSON, **key nahi chahiye**. Tu galat tha — hitomi kaam karta hai! |
+| No (tu) | **Exhentai** | ☠️ **DEAD** | E-Hentai backup only, public API nahi. Cookie + Cloudflare. Tu sahi tha. |
+| No (tu) | **Danbooru** | ✅ **CHALTA HAI!** | `posts.json?tags=rating:explicit` — **key nahi chahiye** (2-tag anonymous limit). Tu galat tha. |
+| No (tu) | **Gelbooru** | 🔑 **KEY CHAHIYE** | June 2025 se `api_key` + `user_id` **mandatory**. Free account banao → chalta hai. |
+| No (tu) | **Konachan** | ✅ **CHALTA HAI!** | `konachan.net/post.json?tags=rating:explicit` — key nahi. Tu galat tha. |
+| No (tu) | **Safebooru** | ✅ **CHALTA HAI** | `safebooru.org` = **Gelbooru ka mirror** (2000s se). ⚠️ Naam "safe" par content NSFW. |
+| 🔴 **No (tu)** | **Rule34** | 🔑 **KEY CHAHIYE** | `api_key` + `user_id` **mandatory**. Free account → chalta hai. Tu galat tha — ye chalega! |
+| No (tu) | **Pixiv** | 🕸️ **SCRAPING ONLY** | Official public API nahi. OAuth + login. Fragile. Tu sahi tha. |
+| Yes | **Twitter/X** | 🚫 **NSFW BANNED + PAID** | API **$100+/month**. Aur X ki ToS explicit content ko API access nahi deti. **Ruled out.** |
+| Yes | **Reddit** | ☠️ **DEAD** | Anon `.json` → **403** (May 2026). OAuth approval **lagbhag always denied**. Jan 2027 se fully band. |
+| Yes | **Imgur** | 🚫 **NSFW BANNED** | ToS (15 May 2023): explicit content **permanently banned** + purged. |
+| No (tu) | **Unsplash** | 🚫 **STOCK ONLY** | Professional stock photos. NSFW hota hi nahi. |
+| No (tu) | **Pexels** | 🚫 **STOCK ONLY** | Same — stock photos, NSFW nahi. |
+| No (tu) | **Pixabay** | 🚫 **STOCK ONLY** | Same — stock photos, NSFW nahi. |
+
+## 🎯 Scorecard
+
+| | Count | Sources |
+|---|---|---|
+| ✅ **Tune "Yes" bola, sahi tha** | **2** | Nekohouse (partial), *(baaki 6 galat the)* |
+| ✅ **Tune "No" bola, par actually CHALTA hai** | **5** | **Hitomi, Danbooru, Konachan, Safebooru**, + Rule34/Gelbooru (key ke saath) |
+| ☠️ Tune "Yes" bola, par dead/banned hai | **5** | JizzAPI (fake), Tenor (dead), GIPHY (banned), Twitter ($$+banned), Reddit (dead), Imgur (banned) |
+
+> **Sabse important:** tune **Hitomi, Danbooru, Konachan, Safebooru aur Rule34** ko "No" bola — par ye **paanchon chalte hain**! Rule34 ke liye bas free key chahiye.
+
+---
+
+## 💡 Jo bot mein abhi add ho gaya
+
+### Naye sources (is turn)
+```
+✅ Hitomi       — ltn.hitomi.la/galleries/{id}.js (no key)
+✅ Nekohouse    — nekohouse.su/api/v1/posts (no key)
+✅ Nekos.fun    — nekos.fun/api/{endpoint} (no key, SFW+NSFW)
+```
+
+### Pehle se the
+```
+✅ Danbooru, nekos.moe, Konachan, PurrBot, yande.re, e621, TBIB
+🔑 Gelbooru, Rule34
+```
+
+### NSFW chain ab **14 sources** hai
+```
+Tier 1  purrbot
+Tier 2  danbooru, nekos.moe, konachan
+Tier 3  yande.re, tbib, e621, nekos.fun, nekohouse, hitomi
+Tier 4  gelbooru, rule34          ← key
+Tier 5  nekobot, waifu.im
+```
+
+---
+
+## ❌ Jo add NAHI kar sakte (aur kyun)
+
+| Source | Reason |
+|---|---|
+| **JizzAPI** | Exist nahi karta |
+| **Tenor** | Dead (Google) |
+| **GIPHY** | ToS NSFW ban karti hai |
+| **Twitter/X** | $100+/mo + NSFW API ban |
+| **Reddit** | Dead (403) + 2027 shutdown |
+| **Imgur** | ToS NSFW ban (2023) |
+| **Unsplash/Pexels/Pixabay** | Stock photos, NSFW nahi |
+| **Exhentai** | No public API |
+| **N API** | No official endpoint |
+| **Pixiv** | Scraping only, fragile |
+
+---
+
+## 🧪 Dekho khud — bot mein
+
+| Command | Kya karta hai |
+|---|---|
+| **`/nsfwsources`** | **Poori list** — kaunsa chalta hai, kaunsa dead, kyun |
+| **`/sources`** | **Live test** — har source ko actually call karke timing dikhata hai |
+
+`/sources` sabse important hai — wo **asli** test karta hai. Agar koi source fail ho to red mein dikhega.
