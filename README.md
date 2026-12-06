@@ -157,7 +157,8 @@ Tenor (Google ne band kiya) · AniAPI
 | `CLOUDFLARE_ACCOUNT_ID` + `_API_TOKEN` | ⚪ Optional | ✅ 10k neurons/day | [Workers AI page](https://dash.cloudflare.com/?to=/:account/ai/workers-ai) → Use REST API |
 | `KLIPY_API_KEY` | ⚪ Optional | ✅ 100/hr | [klipy.com](https://klipy.com) — `/gifsearch` ke liye |
 | `GIPHY_API_KEY` | ⚪ Optional | ✅ 100/hr | [developers.giphy.com](https://developers.giphy.com/dashboard/) |
-| `WAIFU_IM_TOKEN` | ❌ **DEAD** | — | waifu.im band ho gaya |
+| `WAIFU_BEST_TOKEN` | ⚪ Optional | ✅ | [waifu.best](https://waifu.best) — **waifu.im ka replacement** (key ke bina bhi chalta hai) |
+| `WAIFU_IM_TOKEN` | ❌ **DEAD** | — | waifu.im 24 Oct 2026 ko band |
 
 **Baaki sab (image/GIF sources) — koi key nahi chahiye.**
 
@@ -213,7 +214,7 @@ https://aihorde.net/register — Google/GitHub/Discord se login, no card.
 |---|---|
 | **nekos.best** | **62 endpoints** — hug, pat, baka, clap, facepalm, tableflip, nya, sip, smug, lappillow, kabedon, teehee... |
 | **waifu.pics** | 31 categories |
-| **waifu.im** | 9 tags — maid, uniform, selfies, oppai, waifu, character tags |
+| **waifu.best** | waifu.im ka official replacement — 4000+ curated, tags, NSFW toggle |
 | **purrbot** | 26 categories (SFW) |
 | **nekos.life** | GIF fallback |
 | **nekos.moe** | tagged search |
@@ -242,7 +243,7 @@ https://aihorde.net/register — Google/GitHub/Discord se login, no card.
 | **nekobot.xyz** | SFW+NSFW | 27 categories |
 | **gifukai / otakugifs** | SFW GIF | 137 reaction endpoints |
 
-> 💀 **Dead (verified):** waifu.im (17 Oct 2026 shutdown), waifu.pics, hmtai, AnimeFacts
+> 💀 **Dead (verified):** waifu.im (24 Oct 2026 — migrate to waifu.best), waifu.pics, hmtai, AnimeFacts
 >
 > 🔍 **`/sources`** chalao — live test hoga, working/failed dono dikhenge.
 
@@ -252,7 +253,7 @@ https://aihorde.net/register — Google/GitHub/Discord se login, no card.
 | **Purrbot** `api.purrbot.site/v2/img/nsfw/...` | ❌ nahi |
 | **nekos.moe** tagged search | ❌ nahi |
 | **Konachan** (`rating:explicit`, booru tags) | ❌ nahi |
-| **waifu.im** | ⚠️ free token optional |
+| **waifu.best** | ✅ no key needed |
 | **hmtai** | dead, backup only |
 
 ### 🎭 Emotion → GIF engine (auto)

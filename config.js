@@ -46,7 +46,10 @@ module.exports = {
   // --- Media sources ---
   // waifu.im ab NSFW ke liye free token maangta hai (optional, baaki sources
   // bina key ke kaam karte hain — purrbot, konachan, nekos.moe)
-  waifuImToken: process.env.WAIFU_IM_TOKEN || "",
+  // ⚠️ waifu.im 24 Oct 2026 ko band → waifu.best (official replacement)
+  // Gallery ke liye key NAHI chahiye. Token sirf favorites/albums ke liye.
+  waifuBestToken: process.env.WAIFU_BEST_TOKEN || "",
+  waifuImToken: process.env.WAIFU_IM_TOKEN || "",   // legacy (dead)
   // NSFW image source preference: "purrbot" | "konachan" | "nekosmoe" | "auto"
   nsfwSource: process.env.NSFW_SOURCE || "auto",
   // Har reply mein kitne images max

@@ -399,40 +399,77 @@ GET /images?rating=explicit&limit=20
 
 ---
 
-## 13. Waifu.im — SFW keyless, NSFW ke liye key
+## 13. 🥇 waifu.best — waifu.im ka OFFICIAL replacement
 
 ```
-Base: https://api.waifu.im
+Base: https://api.waifu.best
 ```
 
-**Endpoint:**
+**⚠️ 24 Oct 2026 ko waifu.im PERMANENTLY band ho gaya.** Uske official API repo
+(`Waifu-im/waifu-api`) ne khud migrate karne ko kaha:
+
+> *"As of **October 24, 2026**, **waifu.im has been permanently shut down**...
+> If you wish to continue using the API, you're free to migrate to one of the
+> community-maintained alternatives listed below. **Max's Instance** —
+> API: `https://waifu.best/`"*
+
+### Endpoint
 ```
-GET /search?included_tags=hentai&is_nsfw=true
+GET /images
+  ?page=1
+  &pageSize=30
+  &isNsfw=False|True|All       ← default False
+  &isAnimated=true|false
+  &orderBy=Random|UploadedAt|Favorites|Trending|AddedToAlbum
+  &includedTags=waifu&includedTags=neko    ← AND logic
+  &excludedTags=...
+  &includedArtists=... &excludedArtists=...
+  &orientation=Landscape|Portrait
+  &width / height / byteSize                ← range strings
 ```
 
-**Response:**
+### Response
 ```json
-{ "images": [{
-  "image_id": 12345,
-  "url": "https://cdn.waifu.im/12345.jpg",
-  "width": 1200, "height": 1800,
-  "is_nsfw": true,
-  "tags": [{ "name": "hentai" }],
-  "dominant_color": "#aabbcc",
-  "source": "..."
-}]}
+{
+  "items": [{
+    "id": 6758,
+    "url": "https://cdn.waifu.best/6758.png",
+    "isNsfw": false,
+    "isAnimated": false,
+    "width": 1600,
+    "height": 2088,
+    "byteSize": 1778623,
+    "source": "https://www.pixiv.net/en/artworks/81300646",
+    "artists": [{ "name": "ネコサン" }],
+    "tags": [{ "name": "waifu", "slug": "waifu" }]
+  }],
+  "pageNumber": 1, "totalPages": 1, "totalCount": 1,
+  "hasNextPage": false, "hasPreviousPage": false
+}
 ```
 
-**Key:** ⚠️ **NSFW ke liye HAAN**, SFW keyless
-**Key header:** `Authorization: Bearer <TOKEN>`
-**Key kaise:** `waifu.im` → Discord login → Account → Token
-**Rate limit:** ~200 req/min
-**🚨 STATUS:** **17 Oct 2026 ko band hone ki announcement thi.** Abhi bhi respond kar sakta hai par **bharoso mat karo**. `waifu.im` par confirm karo use se pehle.
+### Extra endpoints
+| Endpoint | Kya |
+|---|---|
+| `GET /images/facets` | Tag/artist counts (search discovery) |
+| `GET /images/feed` | Atom feed |
+| `GET /images/{id}` | Ek specific image |
+| `GET /images/{id}/similar` | Similar images |
+| `GET /users/{id}/albums` | Albums (`me`, `favorites` aliases) |
+| `GET /healthz` | Health check |
 
-**Env:**
-```
-WAIFU_IM_TOKEN=xxxxx
-```
+**Key:** ❌ **Nahi chahiye** — gallery bilkul free
+**Token (optional):** sirf favorites/albums ke liye → header `X-Api-Key`
+**Repository:** [MaximilianGT500/waifu-api](https://github.com/MaximilianGT500/waifu-api) — **MIT license**
+**Stack:** Go 1.26 + React 19 + PostgreSQL 18 — actively maintained (Nov 2026)
+**Archive:** 4000+ curated anime illustrations
+**Rate limit:** Documented nahi — community instance, **respect karo** (bot 400ms throttle karta hai)
+
+### ⚠️ Gotchas
+1. **`pageSize` default 1 hai** — explicit `pageSize=30` bhejna zaroori hai
+2. **`isNsfw` capital-F/T hai** — `"False"` / `"True"` / `"All"` (lowercase nahi)
+3. **`isAnimated=false` bhejne se NSFW GIFs bhi block ho jaate hain** — bot sirf tab bhejta hai jab gif maanga ho
+4. Rating AI-tagged hai — SFW maangne par bhi NSFW aa sakta hai, **bot client-side filter karta hai** (`isNsfw === false`)
 
 ---
 
@@ -478,7 +515,7 @@ Tenor-compatible v2 API. `contentfilter=off` se NSFW.
 |---|---|---|
 | **nekos.life** | ☠️ **DEAD** | **NSFW endpoints hata diye gaye** (official wrapper note: *"NSFW endpoints and images have been removed from the API"*). SFW bhi Cloudflare block karta hai. |
 | **waifu.pics** | ☠️ **DEAD** | API band, TLS cert fail (Oct 2026 verified) |
-| **waifu.im** | ⚠️ **CLOSING** | 17 Oct 2026 shutdown announced. Fallback rakho. |
+| **waifu.im** | ☠️ **DEAD** | 24 Oct 2026 ko **permanently** band. Migrate → **waifu.best** |
 | **hmtai** | ☠️ **DEAD** | ENOTFOUND — domain gone |
 | **Tenor** | ☠️ **DEAD** | Google ne 30 Jun 2026 ko band kiya |
 | **nekobot.xyz** | ⚠️ **UNSTABLE** | Kaam karta hai par owner inactive, koi SLA nahi |
@@ -491,7 +528,7 @@ Tenor-compatible v2 API. `contentfilter=off` se NSFW.
 
 ## Aaj bot ka `nsfwImage()` chain:
 ```js
-[ purrbot, danbooru, nekos.moe, konachan, nekobot, nekosia, waifu.im, hmtai ]
+[ purrbot, danbooru, nekos.moe, konachan, waifu.best, nekobot ]
 ```
 
 | Source | Abhi | Kya karna |
@@ -502,7 +539,7 @@ Tenor-compatible v2 API. `contentfilter=off` se NSFW.
 | `konachan` | ✅ zinda | ✅ chalega |
 | `nekobot` | ⚠️ unstable | fallback mein rakh sakte ho |
 | `nekosia` | ⚠️ SFW only | ❌ NSFW chain se hatao |
-| `waifu.im` | ⚠️ closing | fallback mein rakh sakte ho |
+| `waifu.best` | ✅ zinda | waifu.im ka replacement, key nahi chahiye |
 | `hmtai` | ☠️ dead | ❌ hatao |
 
 ## Naye add karne chahiye:
@@ -614,6 +651,12 @@ KLIPY_API_KEY=
 | No (tu) | **Unsplash** | 🚫 **STOCK ONLY** | Professional stock photos. NSFW hota hi nahi. |
 | No (tu) | **Pexels** | 🚫 **STOCK ONLY** | Same — stock photos, NSFW nahi. |
 | No (tu) | **Pixabay** | 🚫 **STOCK ONLY** | Same — stock photos, NSFW nahi. |
+
+## ➕ BAAD MEIN ADD HUA
+
+| Tune bola | Source | Status |
+|---|---|---|
+| ✅ Add kar | **waifu.best** | ✅ **CHALTA HAI** — waifu.im ka official replacement, **key nahi chahiye**, MIT license, 4000+ images |
 
 ## 🎯 Scorecard
 

@@ -2045,7 +2045,10 @@ async function handleCommand(interaction) {
 
       // ── Unstable ──
       ["nekobot.xyz", "unstable", () => M.fetchNekobot("neko")],
-      ["waifu.im", "CLOSING", () => M.fetchWaifu(true, false)],
+
+      // ── waifu.best (waifu.im ka replacement) ──
+      ["waifu.best SFW", "SFW img", () => M.fetchWaifu(false, false)],
+      ["waifu.best NSFW", "NSFW img", () => M.fetchWaifu(true, false)],
     ];
 
     const results = await Promise.all(
