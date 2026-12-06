@@ -83,7 +83,8 @@ async function waitUp(maxMs = 30000) {
   const extCss = html.match(/<link[^>]+href=["']https?:\/\//gi) || [];
   t("NO external CDN", extSrc.length === 0 && extCss.length === 0, JSON.stringify([...extSrc, ...extCss]));
   t("viewport meta", html.includes('name="viewport"'));
-  t("under 20KB", html.length < 20000, html.length + " bytes");
+  // commands drawer + NSFW modal ke baad ~32KB (pehle ~14KB)
+  t("under 40KB", html.length < 40000, html.length + " bytes");
 
   // ── 2. Any path = same page ──
   console.log("\n── Any path → same chat page ──");

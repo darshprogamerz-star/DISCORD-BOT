@@ -399,19 +399,60 @@ function webActionList() {
 
 // slash command metadata → website ke liye (choices, options, etc)
 let _cmdCache = null;
+// ⚠️ Discord-specific option types jo website par bekaar hain:
+//    6 = USER (Discord account), 7 = CHANNEL, 8 = ROLE, 11 = ATTACHMENT
+//    Website par koi Discord account nahi hai — inhe HATA DO.
+//    Jo commands sirf inhi par depend karte hain wo web par chhup jaate hain.
+const WEB_DROP_TYPES = new Set([6, 7, 8, 11]);
+
+// Commands jinme user ki jagah TEXT lena hai (naam likh ke).
+// /ship — Discord par 2 users choose karte ho, web par naam likho.
+const WEB_TEXT_FALLBACK = {
+  ship: [
+    { name: "naam1", description: "Pehla banda ka naam", type: 3, required: true },
+    { name: "naam2", description: "Doosra banda (khaali = tum)", type: 3, required: false },
+  ],
+};
+
 function webCommandList() {
   if (_cmdCache) return _cmdCache;
   const out = [];
   for (const c of commands) {
-    const opts = (c.options || []).map((o) => ({
+    let opts = (c.options || []).map((o) => ({
       name: o.name,
       description: o.description || "",
-      type: o.type, // 3=string 4=integer 5=boolean 6=user 7=channel 8=role 10=number 11=attachment
+      type: o.type, // 3=string 4=integer 5=boolean 10=number
       required: !!o.required,
       choices: Array.isArray(o.choices)
         ? o.choices.map((x) => ({ name: x.name, value: x.value }))
         : null,
     }));
+
+    // Discord-specific options hatao
+    opts = opts.filter((o) => !WEB_DROP_TYPES.has(o.type));
+
+    // /ship jaisa — text fallback
+    if (WEB_TEXT_FALLBACK[c.name]) {
+      opts = WEB_TEXT_FALLBACK[c.name].map((o) => ({ ...o, choices: null }));
+    }
+
+    // Command chhupana sirf tab jab SIRF REQUIRED Discord-specific option tha
+    // aur koi text fallback nahi hai (jaise /ship jaisa bina fallback ke).
+    //
+    // ⚠️ Pehle galat logic tha: "hadDropped && !opts.length" → 32 action
+    //    commands (hug/pat/kiss) chhup gaye, kyunki unka "user" option
+    //    OPTIONAL hai aur hataane par koi option nahi bachta. Par wo
+    //    bina target ke bhi kaam karte hain ("Mechan ne hug kiya!").
+    const srcOpts = c.options || [];
+    const hadDropped = srcOpts.some((o) => WEB_DROP_TYPES.has(o.type));
+    const hadRequiredDropped = srcOpts.some((o) => WEB_DROP_TYPES.has(o.type) && o.required);
+    const hasFallback = !!WEB_TEXT_FALLBACK[c.name];
+    const hasNonDropOpts = srcOpts.some((o) => !WEB_DROP_TYPES.has(o.type));
+
+    if (hadRequiredDropped && !hasFallback && !hasNonDropOpts) {
+      // sirf required user/channel option — web par bekaar
+      continue;
+    }
     out.push({
       name: c.name,
       description: c.description || "",
@@ -2841,11 +2882,24 @@ async function handleCommand(interaction) {
     return interaction.reply(`🙈 **Never have I ever...**\n\n> ${G.neverHaveIEver()}\n\nJo kiya ho to heart react karo 😳`);
   }
   if (cmd === "ship") {
-    const u1 = interaction.options.getUser("user1");
-    const u2 = interaction.options.getUser("user2") || interaction.user;
-    const res = G.ship(u1.username, u2.username, user.hearts);
+    // Discord: 2 users choose karo. Web: naam type karo (koi Discord account nahi).
+    const g1 = interaction.options.getUser?.("user1");
+    const g2 = interaction.options.getUser?.("user2");
+    // Web par "naam1"/"naam2" (text), Discord par "user1"/"user2" (user)
+    const s1 = interaction.options.getString?.("user1") || interaction.options.getString?.("naam1");
+    const s2 = interaction.options.getString?.("user2") || interaction.options.getString?.("naam2");
+
+    const n1 = g1?.username || (s1 ? String(s1).trim().slice(0, 32) : null);
+    const n2 = g2?.username || (s2 ? String(s2).trim().slice(0, 32) : null)
+      || interaction.user?.username || "Mechan";
+
+    if (!n1) {
+      return interaction.reply("Kaun? 🤔 naam likho — `/ship naam1 naam2`");
+    }
+
+    const res = G.ship(n1, n2, user.hearts);
     return interaction.reply(
-      `💞 **${u1.username}** × **${u2.username}**\n\n**${res.percent}%** compatible ${res.verdict}\n\n*Mechan bhi jealous hai ab 😤*`
+      `💞 **${n1}** × **${n2}**\n\n**${res.percent}%** compatible ${res.verdict}\n\n*Mechan bhi jealous hai ab 😤*`
     );
   }
   if (cmd === "trivia") {
@@ -2894,9 +2948,17 @@ async function handleCommand(interaction) {
     return interaction.reply({ embeds: [embed] });
   }
   if (cmd === "profile") {
-    const target = interaction.options.getUser("user") || interaction.user;
+    // Web par "user" option nahi hota — apna hi profile dikhta hai
+    const opt = interaction.options.getUser?.("user");
+    const target = opt || interaction.user;
     const tu = store.user(target.id, target.username);
-    const member = interaction.guild?.members.cache.get(target.id);
+    // Web par guild nahi hota — member lookup skip (crash se bacha)
+    let member = null;
+    try {
+      member = interaction.guild?.members?.cache?.get?.(target.id) || null;
+    } catch {
+      member = null;
+    }
     return interaction.reply({ embeds: [profileEmbed(tu, member)] });
   }
   if (cmd === "shop") {

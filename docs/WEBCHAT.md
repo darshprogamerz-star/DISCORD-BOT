@@ -374,6 +374,101 @@ Kya chahiye? *          ← dropdown (choices)
 
 ---
 
+## 🚫 Discord-specific options web par nahi
+
+**Problem:** `hug`, `ship`, `profile` jaise commands Discord ka **USER**
+option maangte hain (type 6). Website par koi Discord account nahi hai —
+"User ID daalo" bekaar hai.
+
+### Fix
+
+```js
+// bot.js — webCommandList()
+const WEB_DROP_TYPES = new Set([6, 7, 8, 11]);
+// 6=USER  7=CHANNEL  8=ROLE  11=ATTACHMENT
+```
+
+Ye types **web API se hi filter** ho jaate hain. Discord par wahi commands
+bina kisi badlaav ke chalte hain.
+
+| Type | Discord par | Web par |
+|---|---|---|
+| 6 USER | banda choose karo | **hataya** |
+| 7 CHANNEL | channel choose karo | **hataya** |
+| 8 ROLE | role choose karo | **hataya** |
+| 11 ATTACHMENT | file upload | **hataya** |
+| 3 STRING | text | ✅ text |
+| 4 INTEGER | number | ✅ number |
+| 5 BOOLEAN | true/false | ✅ dropdown |
+| 10 NUMBER | number | ✅ number |
+
+### Isse kya hua
+
+| Command | Pehle | Ab |
+|---|---|---|
+| `/hug` | "user choose karo" | ✅ **seedha chalta hai** — "Mechan ne hug kiya!" |
+| `/pat` (32 actions) | user option | ✅ seedha |
+| `/profile` | user option | ✅ apna profile |
+| `/ship` | 2 users choose | ✅ **naam type karo** |
+
+### Kadwa bug (jo test ne pakda)
+
+Pehli koshish mein **32 action commands gayab ho gaye** (106 → 73).
+
+```js
+// ❌ Pehla logic — galat
+if (hadDropped && !opts.length) continue;
+// "user" option optional tha, hataane par koi option nahi bacha
+// → command skip ho gaya. Par hug/pat bina target ke bhi kaam karte hain!
+```
+
+```js
+// ✅ Sahi logic — sirf tab skip karo jab
+//    REQUIRED Discord-specific option tha
+const hadRequiredDropped = srcOpts.some(o => DROP.has(o.type) && o.required);
+if (hadRequiredDropped && !hasFallback && !hasNonDropOpts) continue;
+```
+
+### `/ship` — special case
+
+Discord par 2 users choose karte ho. Web par **naam likhte ho**:
+
+```js
+// bot.js — WEB_TEXT_FALLBACK
+const WEB_TEXT_FALLBACK = {
+  ship: [
+    { name: "naam1", description: "Pehla banda ka naam", type: 3, required: true },
+    { name: "naam2", description: "Doosra banda (khaali = tum)", type: 3, required: false },
+  ],
+};
+```
+
+```js
+// handler — dono formats chalte hain
+const g1 = interaction.options.getUser?.("user1");       // Discord
+const s1 = interaction.options.getString?.("naam1");     // Web
+const n1 = g1?.username || s1 || null;
+```
+
+```
+Web:     /ship naam1:Rahul naam2:Priya
+         💞 **Rahul** × **Priya**  — **50%** compatible 💗
+```
+
+### Verify (test jo har merge par chalta hai)
+
+```
+tests/webchat-no-user-options.js    15/15 PASS
+  106 commands · 0 USER · 0 CHANNEL · 0 ROLE · 0 ATTACHMENT
+  0 "ID"/discord wording · 20 valid option-commands
+  12 actions chale · /ship text · page clean
+
+tests/webchat-option-sweep.js      audit (manual)
+  har command ke har option ka type + description check
+```
+
+---
+
 ## 🔞 NSFW mode (website par)
 
 User ne bola: *"NSFW waha use kar pau wo mana kar rhi he abhi"* — pehle website
