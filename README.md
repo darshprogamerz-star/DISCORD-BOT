@@ -139,6 +139,12 @@ yande.re · e621 · TBIB · PurrBot · NsfwBot · Safebooru.org · sonohara · h
 **Free key (recommended):** Gelbooru (5M+) · Rule34 (4M+) · Danbooru full ·
 e621 full · Nekos API · Giphy/Klipy
 
+> ⚠️ **Gelbooru / Rule34 key:** `api_key` **128 hex chars** hoti hai,
+> `user_id` sirf **7 digit**. Agar page par `&api_key=&user_id=2` dikhe
+> (key khaali) to **"Generate New Key?"** tick → Save → refresh.
+> Bot mein **`/nsfwsources`** chalao — wo key ki health batayega
+> (kitne chars, missing hai ya nahi). Key kabhi log/chat mein print nahi hoti.
+
 **Dead — mat use karo:** nekos.life (NSFW removed) · waifu.pics · hmtai ·
 Tenor (Google ne band kiya) · AniAPI
 

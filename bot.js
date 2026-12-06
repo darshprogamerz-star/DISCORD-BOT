@@ -2057,7 +2057,13 @@ async function handleCommand(interaction) {
         try {
           const u = await fn();
           const ms = Date.now() - t0;
-          return { name, kind, ok: !!u, ms, err: u ? null : "khaali reply" };
+          // Silent "khaali reply" ki jagah asli wajah dikhao
+          let err = null;
+          if (!u) {
+            const le = M.getLastError?.(name.toLowerCase().split(" ")[0] || "");
+            err = le?.msg || "khaali reply";
+          }
+          return { name, kind, ok: !!u, ms, err };
         } catch (e) {
           return { name, kind, ok: false, ms: Date.now() - t0, err: (e.message || "fail").slice(0, 28) };
         }
@@ -2131,10 +2137,31 @@ async function handleCommand(interaction) {
     const alive = (byStatus.alive || []).length;
     const total = Object.keys(st).length;
 
+    // ── Key diagnostics — "0 results" ka sabse bada karan ──
+    // Rule34/Gelbooru par auth fail hone par bhi HTTP 200 + khaali
+    // response aata hai — React logs se debug karna namumkin hai.
+    const ks = M.booruKeyStatus?.() || {};
+    const keyLine = (label, o) => {
+      if (!o.key && !o.uid) return `> **${label}** — ⚪ key set nahi *(source skip)*`;
+      if (!o.key)
+        return `> **${label}** — ❌ \`api_key\` **KHAALI** hai *(user_id hai: \`${o.uid ? "haan" : "nahi"}\`)*\n` +
+               `> ↳ Account Options → *Generate New Key?* tick → Save`;
+      if (!o.uid) return `> **${label}** — ❌ \`user_id\` missing`;
+      if (o.keyLooksShort)
+        return `> **${label}** — ⚠️ key sirf **${o.keyLen} chars** *(128 hona chahiye — adhoori copy hui?)*`;
+      if (!o.uidIsNumeric) return `> **${label}** — ⚠️ user_id numeric nahi hai`;
+      return `> **${label}** — ✅ dono sahi *(key ${o.keyLen} chars)*`;
+    };
+    const diag = [
+      "\n**🔑 API KEYS**",
+      keyLine("Gelbooru", ks.gelbooru || {}),
+      keyLine("Rule34", ks.rule34 || {}),
+    ].join("\n");
+
     const embed = new EmbedBuilder()
       .setColor(0x57f287)
       .setTitle(`🔞 NSFW Sources: ${alive}/${total} chal rahe hain`)
-      .setDescription(lines.join("\n").slice(0, 4000))
+      .setDescription((lines.join("\n") + diag).slice(0, 4000))
       .setFooter({ text: "Verified Dec 2026 • /sources = live test" });
 
     return interaction.reply({ embeds: [embed], ephemeral: true });

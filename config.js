@@ -50,6 +50,14 @@ module.exports = {
   // Gallery ke liye key NAHI chahiye. Token sirf favorites/albums ke liye.
   waifuBestToken: process.env.WAIFU_BEST_TOKEN || "",
   waifuImToken: process.env.WAIFU_IM_TOKEN || "",   // legacy (dead)
+  // ── BOORU KEYS (optional) — 2025 se mandatory ──
+  // Gelbooru + Rule34 dono ab free account ka api_key + user_id maangte hain.
+  // Bina key ke wo sources silently skip ho jaate hain (chain aage badh jaati hai).
+  // Format: &api_key=<128 hex>&user_id=<7 digit>
+  gelbooruApiKey: process.env.GELBOORU_API_KEY || "",
+  gelbooruUserId: process.env.GELBOORU_USER_ID || "",
+  rule34ApiKey: process.env.RULE34_API_KEY || "",
+  rule34UserId: process.env.RULE34_USER_ID || "",
   // NSFW image source preference: "purrbot" | "konachan" | "nekosmoe" | "auto"
   nsfwSource: process.env.NSFW_SOURCE || "auto",
   // Har reply mein kitne images max

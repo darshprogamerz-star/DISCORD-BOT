@@ -185,18 +185,111 @@ GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20&api_key=KEY&use
 
 **Key:** ✅ **HAAN** (free)
 **Kaise:**
-1. `rule34.xxx` → **Sign up** (free)
+1. `rule34.xxx` → **Sign up** (free) — account **zaroori** hai
 2. **My Account** → **Options**
-3. Neeche **"API Access Credentials"** section
-4. Copy: `&api_key=XXXXX&user_id=123456`
+3. Neeche scroll → **"API Access Credentials"** section
+4. Wahan dikhega: `&api_key=XXXX&user_id=YYYY`
 
-**Env mein daalo:**
+### ⚠️ `api_key` KHAALI dikh raha hai? (bahut common)
+
+Agar tumhe aisa dikh raha hai:
+
 ```
-RULE34_API_KEY=XXXXX
-RULE34_USER_ID=123456
+&api_key=&user_id=2
+        ↑ KHAALI
 ```
 
-**Rate limit:** 10 req / 1 sec (default, badha sakte ho)
+Matlab key kabhi **generate nahi hui**. Fix:
+
+1. Usi page par **"Generate New Key?"** checkbox **TICK** karo
+2. Neeche **Save** dabao
+3. Page **refresh** karo (F5)
+4. Ab dikhega: `&api_key=a3f9c2...` — **128 characters**
+
+### 🔍 `api_key` vs `user_id` — confuse mat karo
+
+| Field | Length | Example | Kaha se |
+|---|---|---|---|
+| `api_key` | **128** hex chars | `a3f9c2b7e1d4...` | lambi string |
+| `user_id` | **7** digits | `1234567` | chhota number |
+
+Tumhara `user_id=2` hai — ye **sirf 1 digit** hai, thoda unusual hai
+(aksar 7 digit hote hain) par valid ho sakta hai. **Asli problem key khaali hai.**
+
+### ✅ Sahi env
+
+```
+RULE34_API_KEY=a3f9c2b7e1d4...   (128 chars, bina spaces/quotes)
+RULE34_USER_ID=2
+```
+
+### 🩺 Check karne ka tareeka
+
+Bot mein **`/nsfwsources`** chalao — wo batayega:
+
+```
+🔑 API KEYS
+> Gelbooru — ⚪ key set nahi (source skip)
+> Rule34 — ❌ api_key KHAALI hai (user_id hai: haan)
+> ↳ Account Options → Generate New Key? tick → Save
+```
+
+Aur **`/sources`** ab asli error dikhata hai (`khaali reply` ki jagah
+`AUTH: Missing authentication...`).
+
+**Rate limit:** 60 req / 60 sec (authenticated)
+
+---
+
+## 4b. 🐛 BUG FIX — `join("+")` ka classic trap
+
+Ye bug **Gelbooru, Rule34 aur TBIB teeno** mein tha.
+
+```js
+// ❌ GALAT — code mein ye tha
+const tags = ["rating:explicit", "breasts", "nude"].join("+");
+encodeURIComponent(tags);
+// => "rating%3Aexplicit%2Bbreasts%2Bnude"
+//                        ^^^ %2B = LITERAL PLUS, space nahi!
+//    Server samajhta hai: ek hi tag "breasts+nude" jo exist nahi karta
+//    => 0 results => source "dead" lagta hai
+```
+
+```js
+// ✅ SAHI
+const tags = ["rating:explicit", "breasts", "nude"].join(" ");
+encodeURIComponent(tags);
+// => "rating%3Aexplicit%20breasts%20nude"
+//                        ^^^ %20 = SPACE — server ko ye chahiye
+```
+
+**Fix:** shared `booruTags()` helper — space join + `encodeURIComponent`.
+
+### ⚠️ Bonus: AND logic ka trap
+
+Booru tags **AND** hote hain. `BOORU_TAGS["boobs"]` mein 5 tags the:
+
+```
+rating:explicit breasts large_breasts nipples cleavage nude
+```
+
+Matlab **paanchon ek hi image mein** chahiye — bahut kam results.
+Ab `booruTags()` sirf **pehle 2** leta hai:
+
+```
+rating:explicit breasts large_breasts
+```
+
+### ⚠️ Bonus 2: auth fail par HTTP 200
+
+Rule34 auth fail hone par bhi **HTTP 200** deta hai — kabhi XML,
+kabhi JSON `{"success": false}`. `res.json()` throw karta tha aur
+`catch` use **silent `null`** bana deta tha. Isliye logs mein kuch
+nahi dikhta tha.
+
+**Fix:** `jsonLoose()` — text padhta hai, JSON/XML/HTML pehchaanta
+hai, `AUTH:` error deta hai, aur `noteError()` se `/sources` mein
+dikhta hai.
 
 ---
 
@@ -231,15 +324,20 @@ GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20&api_key=KEY&use
 1. `gelbooru.com` → **Sign up**
 2. **My Account** → **Options**
 3. Neeche **"API Access Credentials"**
-4. Copy `api_key` aur `user_id`
+4. Copy `api_key` (128 chars) aur `user_id` (7 digit)
+
+> ⚠️ **`api_key` khaali dikhe to** — "Generate New Key?" tick → Save → refresh.
+> Sirf `user_id` se kaam **nahi** chalega. Rule34 wala hi rule hai.
 
 **Env:**
 ```
-GELBOORU_API_KEY=XXXXX
-GELBOORU_USER_ID=123456
+GELBOORU_API_KEY=<128 hex chars>
+GELBOORU_USER_ID=<7 digit>
 ```
 
 **Rate limit:** 10 req / 1 sec (default)
+
+> 🐛 Ye source bhi `join("+")` bug se affected tha — upar §4b dekho.
 
 ---
 
