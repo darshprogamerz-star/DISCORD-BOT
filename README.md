@@ -60,6 +60,12 @@ Ab backup hai — **Discord fail kare to users browser se baat kar sakte hain.**
 - **Voice message sunna** — tum voice bhejo, Mechan samajh ke reply kare (Groq Whisper free)
 - **Voice reply** — Mechan apni awaaz mein bhi bolti hai (Google TTS free, no key)
 - `/voice on|off` — apne liye band/chalu karo
+
+### 🗣️ Voice chat — website par (NAYA)
+- 🎤 **Mic button** — bolo, apne aap chala jaata hai (Chrome/Edge/Safari)
+- 🔊 **Awaaz mode** — har reply bolegi (header ka toggle)
+- 🔊 **bolo** — kisi bhi message ke neeche, ek click mein suno
+- Bina `ffmpeg`, bina `@discordjs/voice`, bina paisa (browser STT + Google TTS)
 - `VOICE_REPLY_CHANCE` se control karo kitna %
 
 ### 🖼️ Images & GIFs

@@ -516,7 +516,87 @@ All 106 commands:              106/106 PASS
 
 ---
 
-## 🎤 Voice chat — sach kya hai
+## 🎤 Voice chat — AB HAI (website par)
+
+**User:** "Kya hm asa feature daal skte he ki ye hmare se baat kar paye"
+
+### Haan — aur ye kaam kar raha hai
+
+```
+TUM mic dabate ho 🎤
+   ↓ browser SpeechRecognition (free, no key)
+TUM: bologe — "kya kar rahi ho"
+   ↓ wahi text /api/chat par jaata hai
+MECHAN: reply karti hai
+   ↓ /api/tts → Google TTS (free, no key) → mp3
+TUM: sunte ho — "Haan jaan~ bas tumhara wait kar rahi thi"
+```
+
+**Bina:** `@discordjs/voice` · `ffmpeg` · paisa · API key
+
+### Kaise use karo
+
+| Cheez | Kaise |
+|---|---|
+| **Bolke bhejo** | 🎤 mic button dabao → bolo → apne aap bhejta hai + reply bolti hai |
+| **Awaaz mode** | 🔊 header button ON → **har** reply bolegi |
+| **Ek reply bolo** | har message ke neeche **🔊 bolo** button |
+| **Band karo** | 🔊 dobara dabao, ya bolte waqt 🔊 bolo par click |
+
+### Technical
+
+| Part | Tech | Cost |
+|---|---|---|
+| **Sunna (STT)** | Browser `SpeechRecognition` / `webkitSpeechRecognition` | **free** |
+| **Bolna (TTS)** | `/api/tts` → Google Translate TTS | **free** |
+| **Bhejna** | wahi `/api/chat` pipeline | free (Groq) |
+
+```js
+// browser — bolne se text
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+sr.lang = "hi-IN";        // Hindi / Hinglish
+sr.interimResults = true; // live dikhta hai "🎤 sun rahi hoon..."
+```
+
+```js
+// server — text se awaaz
+// POST /api/tts {text, lang, sid} → audio/mpeg
+const file = await V.googleTTS(text, lang);
+res.writeHead(200, { "Content-Type": "audio/mpeg" });
+res.end(fs.readFileSync(file));
+```
+
+### Browser support
+
+| Browser | Mic (STT) | TTS (sunna) |
+|---|---|---|
+| **Chrome (Android/PC)** | ✅ | ✅ |
+| **Edge** | ✅ | ✅ |
+| **Safari (iOS 14.5+)** | ✅ | ✅ |
+| **Firefox** | ❌ mic button chhup jaata hai | ✅ |
+
+Firefox par mic button **apne aap gayab** ho jaata hai (`micOk()` check) —
+TTS phir bhi kaam karta hai.
+
+### Rate limit
+
+`/api/tts` **commands bucket** use karta hai (150/min per session).
+TTS ek external call hai, isliye chat se alag rakha hai.
+
+### Purani limitation (Discord)
+
+| Cheez | Discord par |
+|---|---|
+| Voice note **sunna** | ✅ `V.whisperTranscribe()` |
+| Awaaz mein reply | ✅ `V.googleTTS()` (15% chance) |
+| **Voice channel join** | ❌ nahi (ffmpeg chahiye) |
+| **Live mic** | ❌ nahi |
+
+Website par voice chat **hai**. Discord par voice **note** hai, voice **channel** nahi.
+
+---
+
+
 
 **Sawaal:** "kya ye voice chat kar sakti he kya mere sath?"
 

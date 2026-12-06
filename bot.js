@@ -792,6 +792,45 @@ function startHealthServer() {
       return jsonReply(res, 200, { ok: true });
     }
 
+    // POST /api/tts {text, lang} → mp3 audio
+    //
+    // 🎤 Voice chat ka "bolne" wala hissa. Browser SpeechRecognition
+    //    se user bolta hai → text aata hai → yahan TTS → browser bajata hai.
+    //    Bina ffmpeg, bina @discordjs/voice, bina paisa (Google TTS free).
+    if (url === "/api/tts" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const text = String(body?.text || "").trim().slice(0, 700);
+        if (!text) return jsonReply(res, 400, { error: "text khaali hai" });
+
+        // rate limit — TTS bhi mehnga ho sakta hai (external call)
+        const ip = clientIp(req);
+        const rl = W.rateOk("tts-" + (body?.sid || "anon"), ip, "cmd");
+        if (!rl.ok) return jsonReply(res, 429, { error: `Thoda dheere ~ ${rl.waitSec}s` });
+
+        const lang = String(body?.lang || config.ttsLang || "hi").slice(0, 8);
+        const file = await V.googleTTS(text, lang);
+        if (!file) return jsonReply(res, 503, { error: "awaaz nahi bani 😢" });
+
+        const buf = fs.readFileSync(file);
+        V.cleanup(file);
+
+        if (!buf.length) return jsonReply(res, 503, { error: "awaaz khaali 😢" });
+
+        res.writeHead(200, {
+          "Content-Type": "audio/mpeg",
+          "Content-Length": buf.length,
+          "Cache-Control": "no-store",
+          "Accept-Ranges": "none",
+        });
+        return res.end(buf);
+      } catch (e) {
+        console.error("api/tts:", e?.message);
+        if (!res.headersSent) return jsonReply(res, 500, { error: "TTS fail 😢" });
+        return;
+      }
+    }
+
     // GET /api/commands — saare slash commands (metadata)
     if (url === "/api/commands" && req.method === "GET") {
       try {
