@@ -41,6 +41,7 @@ require.cache[openaiPath] = {
 };
 
 // ── 2. media stub (optional) ──
+let stubMediaN = 0;
 if (process.env.STUB_MEDIA === "1") {
   const mediaPath = require.resolve(path.join(ROOT, "lib", "media.js"));
   const real = require(mediaPath);
@@ -49,14 +50,17 @@ if (process.env.STUB_MEDIA === "1") {
     filename: mediaPath,
     loaded: true,
     exports: Object.assign({}, real, {
-      sfwImage: async (t) => `https://cdn.example.com/${t || "anime"}.jpg`,
-      sfwGif: async (k) => `https://cdn.example.com/gif-${String(k).replace(/\W/g, "")}.gif`,
-      emotionGif: async (e) => `https://cdn.example.com/gif-${e}.gif`,
+      // ⚠️ Har call par UNIQUE URL — warna repeat-detect
+      //    test kabhi pass hota. Counter se realistic banate hain.
+      sfwImage: async (t) => `https://cdn.example.com/${t || "anime"}-${++stubMediaN}.jpg`,
+      sfwGif: async (k) => `https://cdn.example.com/gif-${String(k).replace(/\W/g, "")}-${++stubMediaN}.gif`,
+      emotionGif: async (e) => `https://cdn.example.com/gif-${e}-${++stubMediaN}.gif`,
       // NSFW bhi stub — sandbox mein net nahi hai, warna test null aata hai
       nsfwImage: async (cat, wantGif) =>
-        `https://cdn.example.com/nsfw/${cat || "nsfw"}${wantGif ? ".gif" : ".jpg"}`,
-      fetchWaifu: async (nsfw) => (nsfw ? "https://cdn.example.com/nsfw/waifu.jpg" : "https://cdn.example.com/anime.jpg"),
-      fetchWaifuPics: async () => "https://cdn.example.com/anime.jpg",
+        `https://cdn.example.com/nsfw/${cat || "nsfw"}${wantGif ? ".gif" : ".jpg"}?n=${++stubMediaN}`,
+      fetchWaifu: async (nsfw) =>
+        (nsfw ? "https://cdn.example.com/nsfw/waifu.jpg" : "https://cdn.example.com/anime.jpg") + "?n=" + (++stubMediaN),
+      fetchWaifuPics: async () => "https://cdn.example.com/anime.jpg?n=" + (++stubMediaN),
     }),
   };
 }

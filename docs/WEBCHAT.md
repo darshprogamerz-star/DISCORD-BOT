@@ -374,6 +374,217 @@ Kya chahiye? *          ← dropdown (choices)
 
 ---
 
+## ⚡ Rate limits (naye defaults)
+
+| Bucket | Per session | Per IP | Env var |
+|---|---|---|---|
+| **Chat** | 30/min | 120/min | `WEBCHAT_RATE_LIMIT` / `WEBCHAT_IP_RATE_LIMIT` |
+| **Commands** | 150/min | 500/min | `WEBCHAT_CMD_RATE_LIMIT` / `WEBCHAT_CMD_IP_RATE_LIMIT` |
+
+**Kyun alag buckets:** pehle dono ek hi bucket use karte the. Command
+drawer se 30 commands browse karo → chat bhi block. Aur dost log same
+WiFi se aayenge to IP limit (120) turant hit hoti thi.
+
+Commands LLM call nahi karte (mostly static replies / cached booru) —
+isliye inka limit dheela hai. Chat LLM call karta hai — isliye tight.
+
+---
+
+## 🖼️ Photo repeat bug — root cause
+
+**User:** "agar mene photo manga to uspe hi atak jati he fir wo hi de ti he
+and bhut chizo me ase hi atak rhi he kuch command shayd chal bhi nhi rhehe"
+
+### Bug 1: Galat text pe photo check (SABSE BADA)
+
+```js
+// ❌ PEHLE — bot.js webResolveMedia()
+async function webResolveMedia(text, nsfwMode) {
+  let out = text;                    // out = MECHAN KA REPLY
+  ...
+  if (!imgs.length && isPhotoRequest(out)) {   // ← GALAT!
+    media.push(await M.sfwImage("anime"));
+  }
+}
+```
+
+`out` = Mechan ka apna reply. Agar wo kabhi "photo" bol de
+("photo bhej di!"), to **har agle message par image attach** ho jaati hai.
+User ko lagta hai "atak gayi, wahi de rahi hai".
+
+```js
+// ✅ AB — user ka asli message check hota hai
+async function webResolveMedia(text, nsfwMode, userText = "") {
+  if (!imgs.length && isPhotoRequest(userText || out)) { ... }
+}
+// call site:
+webResolveMedia(reply, nsfwMode, msg);
+```
+
+Discord path pehle se sahi tha (`isPhotoRequest(userText)`) — sirf web
+path mein bug tha.
+
+### Bug 2: dedupe ka pool exhaust
+
+```js
+// ❌ PEHLE
+const MAX_RECENT = 250;
+// nekos.best = 20 URLs/call → ~12 calls ke baad poora pool "recent"
+// → source DEAD → niche wale chhote sources → SAME IMAGE
+```
+
+```js
+// ✅ AB
+const MAX_RECENT = 1200;    // ~60 calls ka buffer
+
+// + dedupe ab null nahi deti — last url de deti hai
+if (lastUrl) { remember(lastUrl); return lastUrl; }
+```
+
+### Bug 3: isPhotoRequest bahut aggressive
+
+```js
+// ❌ PEHLE — "kuch bhejo" bhi photo request thi!
+if (/\b(kuch bhej|kuch dikhao)\b/i.test(t)) return true;
+```
+
+```js
+// ✅ AB
+// 1) Negation check pehle — "photo mat bhejo" = FALSE
+// 2) Saaf photo words = TRUE
+// 3) Ambiguous "kuch bhejo" = FALSE (normal baat)
+```
+
+| Input | Pehle | Ab |
+|---|---|---|
+| "photo bhejo" | ✅ image | ✅ image |
+| "photo mat bhejo" | ❌ image aati thi | ✅ **koi image nahi** |
+| "kuch bhejo" | ❌ image aati thi | ✅ normal baat |
+| "tum kaise ho" | ✅ sahi | ✅ sahi |
+
+### Bug 4: Rate limit 12/min (commands "nahi chal rahe")
+
+```js
+// ❌ PEHLE
+const RATE_LIMIT = 12;   // 3-4 commands browse karo → 429
+```
+
+```js
+// ✅ AB
+const RATE_LIMIT = 30;   // dost ke liye kaafi, spam ke liye nahi
+```
+
+### Bug 5: Ghost sessions (memory leak)
+
+```js
+// ❌ PEHLE — bina sid aaye har request NAYA session
+if (!sess) { sid = W.createSession(null); }
+// → sessions Map bharta hai → Render 512MB crash risk
+```
+
+```js
+// ✅ AB — IP se purana session reuse (10 min)
+const cached = W.ipSession(ip);
+if (cached) { sid = cached; }
+else { sid = W.createSession(null); W.setIpSession(ip, sid); }
+```
+
+Test: 15 requests bina sid → **pehle 15 sessions**, ab **1 session**.
+
+### Bug 6: UI "offline" dikhata tha 429 par
+
+```js
+// ❌ PEHLE
+if (!r.ok) { toast(...); setOnline(false); }   // 429 = rate limit, offline nahi!
+```
+
+```js
+// ✅ AB — 429 par online hi raho + retry button
+if (r.status === 429) {
+  addMsg("her", eb.error);
+  addRetry(text);           // 🔄 Phir se try karo
+} else { setOnline(false); }
+```
+
+### Verify
+
+```
+tests/photo-request.js         18/18  isPhotoRequest cases
+tests/webchat-photo-repeat.js   6/6   photo 5x alag, negation, /img 3x
+All 106 commands:              106/106 PASS
+```
+
+---
+
+## 🎤 Voice chat — sach kya hai
+
+**Sawaal:** "kya ye voice chat kar sakti he kya mere sath?"
+
+### Seedha jawab
+
+| Cheez | Hai? | Detail |
+|---|---|---|
+| **Voice chat (mic se baat)** | ❌ **NAHI** | Discord voice channel join nahi karti |
+| **Voice message sunna** | ✅ **HAAN** | Voice note bhejo → Whisper se transcribe |
+| **Awaaz mein reply** | ✅ **HAAN** | Google TTS (Hindi/Hinglish) |
+| **Phone call jaisa live** | ❌ **NAHI** | Real-time audio stream nahi |
+
+### To phir kya hota hai
+
+```
+TUM: 🎤 (voice note bhejo) "Mechan, kaisi ho?"
+            ↓
+     Groq Whisper (free) transcribe karta hai
+            ↓
+TUM: dekhte ho — 🎤 sun liya: "Mechan, kaisi ho?"
+            ↓
+     LLM reply karti hai
+            ↓
+     15% chance: 🎤 *Mechan ki awaaz mein~* (mp3)
+```
+
+### Discord par
+
+| Feature | Command/Trigger | Kaam karta hai? |
+|---|---|---|
+| Voice note **sunna** | koi bhi `.ogg`/`.mp3`/`.wav` bhejo | ✅ `V.whisperTranscribe()` |
+| Voice **reply** | apne aap (15% chance) | ✅ `V.googleTTS()` |
+| Voice reply **off** | `/voice enabled:false` | ✅ |
+| Voice channel **join** | — | ❌ **nahi hai** |
+| Live **mic baat** | — | ❌ **nahi hai** |
+
+### Website par
+
+| Feature | Status |
+|---|---|
+| Voice note bhejna | ❌ **nahi** (text only) |
+| Voice reply sunna | ❌ **nahi** |
+| Voice chat | ❌ **nahi** |
+
+**Kyun:** Browser mic + streaming audio + Render 512MB free tier =
+bahut bhaari. Aur `@discordjs/voice` dependency nahi hai.
+
+### Agar voice chat chahiye to
+
+Ye 3 cheezein chahiye hongi (sab free tier se bahar):
+
+1. `@discordjs/voice` + `ffmpeg` → Discord voice join
+2. **Live STT** streaming (Whisper batch hai, real-time nahi)
+3. Hamesha-on server (Render free 30 min baad sota hai)
+
+**Isliye abhi voice NOTE + voice REPLY hai, voice CHAT nahi.**
+
+### Config
+
+```bash
+VOICE_ENABLED=true          # master switch
+VOICE_REPLY_CHANCE=0.15     # 15% replies voice mein
+TTS_LANG=hi                 # hi = Hindi/Hinglish, en = English
+WHISPER_MODEL=whisper-large-v3-turbo
+```
+
+---
+
 ## 🚫 Discord-specific options web par nahi
 
 **Problem:** `hug`, `ship`, `profile` jaise commands Discord ka **USER**

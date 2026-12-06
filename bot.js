@@ -264,14 +264,23 @@ const WEB_NSFW_ON = "🔥 CHANNEL MODE: NSFW (18+ mode ALLOWED) — user ne khud
   "NSFW image tag [IMG:nsfw_pic] ya [IMG:boobs] wagera use kar sakti ho.";
 
 // [IMG:x] aur [GIF:x] tags ko URLs mein badlo
-async function webResolveMedia(text, nsfwMode = false) {
+async function webResolveMedia(text, nsfwMode = false, userText = "") {
   const media = [];
   let out = text;
 
   // IMG tags
   const imgRe = /\[IMG:([a-zA-Z_]+)\]/g;
-  const imgs = [...out.matchAll(imgRe)];
+  let imgs = [...out.matchAll(imgRe)];
   out = out.replace(imgRe, "").trim();
+
+  // 🛡️ User ne photo MANA kiya ("photo mat bhejo") par LLM ne tag laga diya?
+  //    Uski baat maano — tag discard, koi image nahi.
+  const negated = /\b(mat|nahi|na|don'?t)\b.{0,12}\b(bhej|bhejo|dikha|dikhao|send|show)\b/i.test(String(userText || ""))
+    || /\b(photo|pic|picture|image|selfie)\b.{0,14}\b(nahi|mat|na)\b/i.test(String(userText || ""));
+  if (negated && imgs.length) {
+    console.warn("web: user ne photo mana kiya — LLM tags discard");
+    imgs = [];
+  }
 
   for (const [, cat] of imgs.slice(0, 2)) {
     const lc = String(cat).toLowerCase();
@@ -301,7 +310,12 @@ async function webResolveMedia(text, nsfwMode = false) {
   }
 
   // Photo maanga par tag nahi diya → force ek image
-  if (!imgs.length && isPhotoRequest(out)) {
+  //
+  // ⚠️ PEHLE BUG THA: isPhotoRequest(out) — `out` = MECHAN KA REPLY.
+  //    Mechan ne "photo" bol diya → HAR message par image attach.
+  //    Isliye "atak jati hai, wahi deti hai" lagta tha.
+  //    Ab user ka asli message check hota hai (Discord path jaisa).
+  if (!imgs.length && isPhotoRequest(userText || out)) {
     try {
       const u = await M.sfwImage("anime");
       if (u) media.push(u);
@@ -500,11 +514,24 @@ async function webChat(req, res, body) {
   if (msg.length > 900) return jsonReply(res, 400, { error: "Message bahut lamba hai (900 max)" });
 
   // session
+  //
+  // ⚠️ BUG THA: bina sid aaye har request par NAYA session banta tha.
+  //    Isse (a) rate limit bypass (naya bucket har baar),
+  //          (b) sessions Map mein ghost entries → 512MB Render par leak.
+  //    Ab pehle IP ke liye purana session dhoondo (10 min window).
   let sid = body?.sid;
   let sess = sid ? W.getSession(sid) : null;
   if (!sess) {
-    sid = W.createSession(null);
-    sess = W.getSession(sid);
+    const ip = clientIp(req);
+    const cached = W.ipSession ? W.ipSession(ip) : null;
+    if (cached && W.getSession(cached)) {
+      sid = cached;
+      sess = W.getSession(sid);
+    } else {
+      sid = W.createSession(null);
+      sess = W.getSession(sid);
+      if (W.setIpSession) W.setIpSession(ip, sid);
+    }
   }
 
   // rate limit (session + IP dono)
@@ -614,7 +641,7 @@ async function webChat(req, res, body) {
   }
 
   // media resolve
-  const { text, media } = await webResolveMedia(reply, nsfwMode);
+  const { text, media } = await webResolveMedia(reply, nsfwMode, msg);
 
   // history save
   webPushHistory(sid, "user", msg);
@@ -789,16 +816,24 @@ function startHealthServer() {
         const known = webCommandList().some((c) => c.name === cmdName);
         if (!known) return jsonReply(res, 404, { error: `command "/${cmdName}" exist nahi karta` });
 
-        // session (same as chat)
+        // session (same as chat — IP reuse, ghost sessions nahi)
         let sid = body?.sid;
         let sess = sid ? W.getSession(sid) : null;
         if (!sess) {
-          sid = W.createSession(null);
-          sess = W.getSession(sid);
+          const ip = clientIp(req);
+          const cached = W.ipSession ? W.ipSession(ip) : null;
+          if (cached && W.getSession(cached)) {
+            sid = cached;
+            sess = W.getSession(sid);
+          } else {
+            sid = W.createSession(null);
+            sess = W.getSession(sid);
+            if (W.setIpSession) W.setIpSession(ip, sid);
+          }
         }
 
-        // rate limit
-        const rl = W.rateOk(sid, clientIp(req));
+        // rate limit — commands ka apna bucket (chat se alag)
+        const rl = W.rateOk(sid, clientIp(req), "cmd");
         if (!rl.ok) {
           return jsonReply(res, 429, {
             error: `Thoda dheere jaan~ 🥺 ${rl.waitSec}s baad try karo`,
@@ -1272,11 +1307,27 @@ const PHOTO_REQUEST_RE =
 
 function isPhotoRequest(text) {
   if (!text) return false;
-  const t = text.toLowerCase();
+  const t = String(text).toLowerCase().trim();
+
+  // ⚠️ Negation check — "photo mat bhejo", "pic nahi chahiye" ko
+  //    photo request mat samjho (warna ulta hota hai!)
+  if (/\b(mat|nahi|na|don'?t|no)\b.{0,12}\b(bhej|bhejo|dikha|dikhao|send|show)\b/i.test(t)) return false;
+  if (/\b(photo|pic|picture|image|selfie|photu|tasveer)\b.{0,14}\b(nahi|mat|na)\b/i.test(t)) return false;
+
+  // Saaf photo words — ye pakka photo maang raha hai
   if (/\b(photo|pic|picture|image|selfie|photu|tasveer)\b/.test(t)) return true;
+
+  // "X bhej do / dikhao" pattern
   if (PHOTO_REQUEST_RE.test(t)) return true;
-  // "kuch bhejo", "kuch dikhao" bhi count karo
-  if (/\b(kuch bhej|kuch dikha|kuch bhejo|kuch dikhao|ek bhej|ek dikha)\b/i.test(t)) return true;
+
+  // "kuch bhejo / kuch dikhao" — HALKAA hint hai, pakka photo nahi.
+  // Pehle isse turant true return hota tha → "kuch bhejo" par bhi
+  // image chali jaati thi. Ab sirf tab jab aur koi media word ho.
+  // (Isse "kuch bhejo" = normal baat, image nahi)
+  if (/\b(kuch bhej|kuch dikha|kuch bhejo|kuch dikhao|ek bhej|ek dikha)\b/i.test(t)) {
+    return false;
+  }
+
   return false;
 }
 
