@@ -245,6 +245,183 @@ client <script> parses via vm.Script   ← yahi bug ek baar panel toda tha
 
 ---
 
+## ⌘ Saare 106 commands website par
+
+**Sab kuch chalega** — jo Discord mein hai, wahi website par. **Koi duplicate
+code nahi.**
+
+### Kaise (bina code duplicate kiye)
+
+Commands `interaction` object par likhe hain (`interaction.options.getString`,
+`interaction.reply`...). Unhe dobara likhna = 40,000 lines duplicate.
+
+**Solution:** `lib/webcommands.js` — ek **shim** jo Discord interaction ki
+naqal karta hai. `handleCommand()` ko lagta hai asli interaction hai, par
+saara output JSON mein convert ho jaata hai.
+
+```js
+// bot.js
+const interaction = WC.makeInteraction({ commandName, options, user, isNsfw });
+await handleCommand(interaction);   // ← wahi function jo Discord chalata hai
+const out = interaction._snapshot(); // → { content, embeds, components, files }
+```
+
+> 💡 **Fayda:** naya command Discord mein add karo → website par **apne aap**
+> aa jaata hai. Zero maintenance. Koi drift nahi.
+
+### Categories (auto)
+
+| Category | Count |
+|---|---|
+| 💬 Chat | 6 |
+| 🌸 Images | 6 |
+| 🎲 Actions (hug, pat, kiss…) | 59 |
+| 🎲 Games | 9 |
+| ❤️ Economy | 6 |
+| 💞 Relationship | 4 |
+| 🎨 AI Photo | 2 |
+| 🛠 Utility | 13 |
+| 🛠 Debug | 1 |
+
+### UI
+
+**Header ka ☰** button → command drawer:
+
+```
+🔍 [command dhoondho...]
+
+[Sab (106)] [🎲 Actions (59)] [❤️ Economy (6)] [🌸 Images (6)] ...
+
+🎲 ACTIONS
+  /hug           Mechan ko Hug karo 🤗
+  /pat           Mechan ko Pat karo 🫳
+  ...
+
+💰 ECONOMY
+  /daily         Daily reward lo 🗓️
+  /balance       Apna balance dekho 💰
+```
+
+**Options wale commands** par click → **form modal** khulta hai:
+
+```
+/waifu
+Kya chahiye?
+
+Kya chahiye? *          ← dropdown (choices)
+[🌸 Cute pic (SFW)    ▾]
+
+            [Cancel]  [Chalao ▶]
+```
+
+**Type `"/"`** karo composer mein → drawer khul jaata hai (Discord jaisa).
+
+### API
+
+**`GET /api/commands`**
+
+```json
+{
+  "commands": [
+    {
+      "name": "waifu",
+      "description": "Random waifu pic ✅",
+      "category": "🌸 Images",
+      "options": [
+        {
+          "name": "type",
+          "description": "Kya chahiye?",
+          "type": 3,
+          "required": true,
+          "choices": [
+            { "name": "🌸 Cute pic (SFW)", "value": "sfw_pic" },
+            { "name": "🐱 Neko (SFW)", "value": "neko" }
+          ]
+        }
+      ]
+    }
+  ],
+  "nsfwAllowed": true
+}
+```
+
+**`POST /api/command`**
+
+```json
+// request
+{ "command": "8ball", "options": { "question": "kya main lucky hoon?" }, "sid": "...", "nsfw": false }
+
+// response
+{
+  "sid": "...",
+  "content": "🎱 **kya main lucky hoon?**\n\n> Stars bhi haan keh rahe hain ✨",
+  "embeds": [],
+  "components": [],
+  "files": [],
+  "followUps": []
+}
+```
+
+| Field | Type | Note |
+|---|---|---|
+| `content` | string | text reply |
+| `embeds` | array | title/description/fields/color/image/footer |
+| `files` | array | image/GIF URLs |
+| `components` | array | button rows (URL buttons clickable, customId disabled) |
+| `followUps` | array | extra messages |
+
+**Errors:** `400` (command khaali) · `404` (command exist nahi) · `429` (rate limit) · `500` (crash)
+
+---
+
+## 🔞 NSFW mode (website par)
+
+User ne bola: *"NSFW waha use kar pau wo mana kar rhi he abhi"* — pehle website
+par hard-coded SFW tha. **Ab allowed hai**, par **opt-in** ke saath.
+
+### Kaise kaam karta hai
+
+```
+Header → 🔞 button → 18+ confirm modal → ON
+```
+
+```
+⚠️ SIRF 18+ KE LIYE
+Ye mode adult content dikhayega. Confirm karo ki tumhari age
+18 ya zyada hai aur tum apni marzi se ye dekhna chahte ho.
+
+        [Rehne do]  [Haan, 18+ hoon ✅]
+```
+
+Enable karne par:
+- `localStorage.mechan_nsfw = "1"` — browser mein yaad rehta hai
+- Har request mein `nsfw: true` jaata hai
+- Server session mein bhi save hota hai
+- 🔞 button **red** ho jaata hai
+
+### Kya badalta hai
+
+| Cheez | SFW (default) | NSFW ON |
+|---|---|---|
+| System prompt | "cute refusal do" | "18+ allowed, refuse mat karo" |
+| `[IMG:nsfw_pic]` | blocked | 14-source NSFW chain |
+| `[IMG:boobs]` | blocked | full chain |
+| `[GIF:...]` | SFW gifs | NSFW gifs bhi |
+| `/waifu` NSFW choices | "sources busy" | asli image |
+
+### Band kaise kare
+
+```
+WEBCHAT_NSFW=false
+```
+
+Isse 🔞 button **gayab** ho jaata hai aur API `nsfwAllowed: false` bhejti hai.
+
+> ⚠️ **Default ON hai** (`WEBCHAT_NSFW !== "false"`). User ne explicitly
+> maanga. Chahiye to env se band karo.
+
+---
+
 ## 🐛 Bugs jo is feature ke saath mile aur fix hue
 
 ### 1. `L is not defined` — `/api/health` crash

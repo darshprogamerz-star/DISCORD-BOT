@@ -24,6 +24,8 @@ https://mechan.onrender.com/
 | **No password** | dost ko link bhejo, wo seedha khol lega |
 | **Discord down?** | website **phir bhi chalti hai** — bot exit nahi karta |
 | **Shared memory** | Discord par bataya naam website par bhi yaad |
+| **Saare 106 commands** | website par bhi — same code, zero duplicate |
+| **18+ mode** | 🔞 toggle — user khud enable karta hai (18+ confirm) |
 
 Discord ne pehle bhi kai cheezein block ki hain (intents, NSFW, ToS).
 Ab backup hai — **Discord fail kare to users browser se baat kar sakte hain.**

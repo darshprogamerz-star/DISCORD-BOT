@@ -50,3 +50,6 @@ services:
       # Per-session messages per minute (spam se bachne ke liye)
       - key: WEBCHAT_RATE_LIMIT
         value: "12"
+      # 18+ mode website par (user khud toggle karta hai, default allowed)
+      - key: WEBCHAT_NSFW
+        value: "true"

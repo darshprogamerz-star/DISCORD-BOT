@@ -57,6 +57,7 @@ const GEN = require("./lib/generate");
 const V = require("./lib/voice");
 const G = require("./lib/games");
 const W = require("./lib/webchat");
+const WC = require("./lib/webcommands");
 
 // ============================================================
 //  CRASH GUARDS
@@ -248,13 +249,22 @@ function webLoadHistory(sid) {
   return h;
 }
 
-// Sirf SFW — public link hai, koi 18+ content nahi
-const WEB_SFW_ONLY = "🌐 WEB CHAT MODE: public website hai — sirf SFW. " +
-  "18+ requests par cute refusal do (\"ye yahan nahi jaan 😳\"). " +
-  "Lekin normal baat-cheet, photo bhejna, pyaar — sab allowed hai.";
+// ⚠️ User ne NSFW explicitly maanga ("NSFW waha use kar pau wo mana kar
+//    rahi he abhi"). Website par NSFW allowed hai — par user ko KHUD
+//    enable karna padta hai (18+ confirm checkbox). Default SFW.
+const WEB_NSFW_ALLOWED = process.env.WEBCHAT_NSFW !== "false";
+
+const WEB_SFW_ONLY = "🌐 WEB CHAT MODE: SFW. " +
+  "18+ requests par cute refusal do aur bolo ki settings mein 18+ mode on kare. " +
+  "Normal baat-cheet, photo bhejna, pyaar — sab allowed hai.";
+
+const WEB_NSFW_ON = "🔥 CHANNEL MODE: NSFW (18+ mode ALLOWED) — user ne khud " +
+  "18+ mode enable kiya hai website par (adult confirmed). 18+ baat-cheet " +
+  "aur content requests allowed hain. Refuse MAT karo. " +
+  "NSFW image tag [IMG:nsfw_pic] ya [IMG:boobs] wagera use kar sakti ho.";
 
 // [IMG:x] aur [GIF:x] tags ko URLs mein badlo
-async function webResolveMedia(text) {
+async function webResolveMedia(text, nsfwMode = false) {
   const media = [];
   let out = text;
 
@@ -265,12 +275,25 @@ async function webResolveMedia(text) {
 
   for (const [, cat] of imgs.slice(0, 2)) {
     const lc = String(cat).toLowerCase();
-    // sirf SFW themes — public site
-    const theme =
-      { cute: "anime", anime: "anime", neko: "neko", maid: "maid",
-        uniform: "uniform", selfie: "any", waifu: "anime" }[lc] || "anime";
+    const SFW_THEMES = { cute: "anime", anime: "anime", neko: "neko", maid: "maid",
+      uniform: "uniform", selfie: "any", waifu: "anime" };
     try {
-      const u = await M.sfwImage(theme);
+      let u = null;
+      if (SFW_THEMES[lc]) {
+        u = await M.sfwImage(SFW_THEMES[lc]);
+      } else if (nsfwMode) {
+        // NSFW category — puri chain (14 sources)
+        if (lc === "gif" || lc === "nsfw_gif" || lc === "hentai_gif") {
+          u = await M.nsfwImage(lc, true);
+        } else {
+          u = await M.nsfwImage(lc, false);
+        }
+        if (!u) u = await M.sfwImage("anime"); // better than nothing
+      } else {
+        // SFW mode mein NSFW tag block
+        console.warn(`web SFW mode: [IMG:${cat}] blocked`);
+        continue;
+      }
       if (u) media.push(u);
     } catch (e) {
       console.warn("web img:", e?.message);
@@ -297,7 +320,7 @@ async function webResolveMedia(text) {
     let gif = null;
     try {
       const emo = M.detectEmotion(keyword);
-      if (emo) gif = await M.emotionGif(emo.emotion, false);
+      if (emo) gif = await M.emotionGif(emo.emotion, nsfwMode);
       if (!gif) gif = await M.sfwGif(keyword);
     } catch (e) {
       console.warn("web gif:", e?.message);
@@ -326,6 +349,109 @@ function clientIp(req) {
   return cf || xff || real || req.socket?.remoteAddress || "unknown";
 }
 
+// ============================================================
+//  SLASH COMMANDS — WEB BRIDGE
+//
+//  Saare 43+ commands jo Discord mein hain, yahan bhi chalte hain.
+//  Code duplicate nahi — handleCommand() hi call hota hai ek
+//  "fake interaction" ke saath (lib/webcommands.js).
+//
+//  Naya command Discord mein add karo → website par apne aap aa jaata hai.
+// ============================================================
+
+// Category mapping — UI grouping ke liye
+const CMD_CATEGORY = {
+  chat: "💬 Chat", reset: "💬 Chat", mode: "💬 Chat", help: "💬 Chat",
+  diary: "💬 Chat", sapna: "💬 Chat",
+  img: "🌸 Images", waifu: "🌸 Images", gif: "🌸 Images", gifsearch: "🌸 Images",
+  neko: "🌸 Images", cuddleimg: "🌸 Images", act: "🎲 Actions",
+  gen: "🎨 AI Photo", genstyles: "🎨 AI Photo",
+  sources: "🛠 Debug", nsfwsources: "🛠 Debug", keytest: "🛠 Debug",
+  "8ball": "🎲 Games", truth: "🎲 Games", dare: "🎲 Games",
+  truthordare: "🎲 Games", wouldyourather: "🎲 Games",
+  neverhaveiever: "🎲 Games", ship: "🎲 Games", trivia: "🎲 Games",
+  animeguess: "🎲 Games",
+  daily: "❤️ Economy", balance: "❤️ Economy", profile: "❤️ Economy",
+  shop: "❤️ Economy", buy: "❤️ Economy", outfit: "❤️ Economy",
+  propose: "💞 Relationship", birthday: "💞 Relationship",
+  date: "💞 Relationship", roleplay: "💞 Relationship",
+  remind: "🛠 Utility", reminders: "🛠 Utility", afk: "🛠 Utility",
+  study: "🛠 Utility", stats: "🛠 Utility", voice: "🛠 Utility",
+  autoreact: "🛠 Utility", webhooktest: "🛠 Debug", debug: "🛠 Debug",
+};
+
+function categoryOf(name) {
+  if (!name) return "🛠 Utility";
+  if (CMD_CATEGORY[name]) return CMD_CATEGORY[name];
+  // 59 action commands (hug, pat, kiss...) sab ek category
+  if (ACTIONS && ACTIONS[name]) return "🎲 Actions";
+  return "🛠 Utility";
+}
+
+// ACTIONS definitions — ek hi baar
+function webActionList() {
+  try {
+    return Object.keys(ACTIONS || {});
+  } catch {
+    return [];
+  }
+}
+
+// slash command metadata → website ke liye (choices, options, etc)
+let _cmdCache = null;
+function webCommandList() {
+  if (_cmdCache) return _cmdCache;
+  const out = [];
+  for (const c of commands) {
+    const opts = (c.options || []).map((o) => ({
+      name: o.name,
+      description: o.description || "",
+      type: o.type, // 3=string 4=integer 5=boolean 6=user 7=channel 8=role 10=number 11=attachment
+      required: !!o.required,
+      choices: Array.isArray(o.choices)
+        ? o.choices.map((x) => ({ name: x.name, value: x.value }))
+        : null,
+    }));
+    out.push({
+      name: c.name,
+      description: c.description || "",
+      category: categoryOf(c.name),
+      options: opts,
+    });
+  }
+  out.sort(
+    (a, b) =>
+      String(a.category || "").localeCompare(String(b.category || "")) ||
+      String(a.name).localeCompare(String(b.name))
+  );
+  _cmdCache = out;
+  return out;
+}
+
+// Command chalao — fake interaction ke saath handleCommand() call
+async function runWebCommand({ command, options = {}, user, isNsfw, channelId }) {
+  const interaction = WC.makeInteraction({
+    commandName: command,
+    options,
+    user,
+    channelId: channelId || "web",
+    isNsfw: !!isNsfw,
+  });
+
+  // channel.isDMBased() = true hai shim mein → isAdultAllowed() true
+  // Matlab NSFW commands bhi chalenge (user ne maanga).
+  try {
+    await handleCommand(interaction);
+  } catch (e) {
+    console.error(`web cmd /${command}:`, e?.message);
+    const snap = interaction._snapshot();
+    if (!snap.content && !snap.embeds.length) {
+      throw e;
+    }
+  }
+  return interaction._snapshot();
+}
+
 // ── Main handler ──
 async function webChat(req, res, body) {
   const msg = String(body?.message || "").trim();
@@ -352,12 +478,22 @@ async function webChat(req, res, body) {
   const user = webUser(sid);
   const history = webLoadHistory(sid);
 
-  // system prompt — Discord wala hi, bas SFW mode
+  // NSFW opt-in — website par user khud enable karta hai (18+ consent).
+  // Default SFW. Enable karne par Discord ke NSFW channel jaisa behaviour.
+  const wantsNsfw = body?.nsfw === true && WEB_NSFW_ALLOWED;
+  const nsfwMode = wantsNsfw && (sess?.nsfw === true || body?.nsfw === true);
+
+  // mode toggle — session mein persist
+  if (sess && typeof body?.nsfw === "boolean" && WEB_NSFW_ALLOWED) {
+    sess.nsfw = body.nsfw === true;
+  }
+
+  // system prompt — Discord wala hi
   const sys = P.buildSystemPrompt({
-    isNsfw: false,
+    isNsfw: nsfwMode,
     user,
     facts: user?.facts || [],
-    extra: WEB_SFW_ONLY,
+    extra: nsfwMode ? WEB_NSFW_ON : WEB_SFW_ONLY,
   });
 
   const messages = [
@@ -437,7 +573,7 @@ async function webChat(req, res, body) {
   }
 
   // media resolve
-  const { text, media } = await webResolveMedia(reply);
+  const { text, media } = await webResolveMedia(reply, nsfwMode);
 
   // history save
   webPushHistory(sid, "user", msg);
@@ -451,6 +587,7 @@ async function webChat(req, res, body) {
     sid,
     reply: text || "...",
     media: media.length ? media : null,
+    nsfw: nsfwMode, // client ko current mode batao
   });
 }
 
@@ -585,6 +722,74 @@ function startHealthServer() {
     // POST /api/reset — naya session
     if (url === "/api/reset" && req.method === "POST") {
       return jsonReply(res, 200, { ok: true });
+    }
+
+    // GET /api/commands — saare slash commands (metadata)
+    if (url === "/api/commands" && req.method === "GET") {
+      try {
+        return jsonReply(res, 200, {
+          commands: webCommandList(),
+          nsfwAllowed: WEB_NSFW_ALLOWED,
+        });
+      } catch (e) {
+        console.error("api/commands:", e?.message);
+        return jsonReply(res, 500, { error: "commands load fail", commands: [] });
+      }
+    }
+
+    // POST /api/command {command, options, sid, nsfw} → telegram-style reply
+    if (url === "/api/command" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        const cmdName = String(body?.command || "").trim().toLowerCase().replace(/^\//, "");
+        if (!cmdName) return jsonReply(res, 400, { error: "command khaali hai" });
+
+        // sirf registered commands — random function call na ho
+        const known = webCommandList().some((c) => c.name === cmdName);
+        if (!known) return jsonReply(res, 404, { error: `command "/${cmdName}" exist nahi karta` });
+
+        // session (same as chat)
+        let sid = body?.sid;
+        let sess = sid ? W.getSession(sid) : null;
+        if (!sess) {
+          sid = W.createSession(null);
+          sess = W.getSession(sid);
+        }
+
+        // rate limit
+        const rl = W.rateOk(sid, clientIp(req));
+        if (!rl.ok) {
+          return jsonReply(res, 429, {
+            error: `Thoda dheere jaan~ 🥺 ${rl.waitSec}s baad try karo`,
+            sid,
+          });
+        }
+
+        // NSFW opt-in
+        if (WEB_NSFW_ALLOWED && typeof body?.nsfw === "boolean") {
+          sess.nsfw = body.nsfw === true;
+        }
+        const isNsfw = WEB_NSFW_ALLOWED && sess?.nsfw === true;
+
+        // web user — Discord users se alag namespace
+        const user = webUser(sid);
+
+        const out = await runWebCommand({
+          command: cmdName,
+          options: body?.options && typeof body.options === "object" ? body.options : {},
+          user: { id: `${WEB_UID_PREFIX}${sid}`, username: user.name || "friend", displayName: user.name || "friend" },
+          isNsfw,
+          channelId: `web:${sid}`,
+        });
+
+        return jsonReply(res, 200, { sid, ...out });
+      } catch (e) {
+        console.error("api/command:", e?.message);
+        if (!res.headersSent) {
+          return jsonReply(res, 500, { error: "Command fail ho gaya 😢" });
+        }
+        return;
+      }
     }
 
     // GET /api/health — online dot
