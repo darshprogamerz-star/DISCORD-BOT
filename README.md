@@ -8,6 +8,30 @@ date night, roleplay, diary, 18+ gated channels.
 
 ---
 
+## 🌐 Web Chat — bina Discord ke bhi baat karo
+
+**Same Render link par ek chat website chalti hai.** Koi login nahi,
+koi password nahi, koi signup nahi. Link kholo, baat karo. 👌
+
+```
+https://mechan.onrender.com/
+```
+
+| | |
+|---|---|
+| **Same Mechan** | same personality, same mood, same photos, same memory |
+| **Same link** | jo Render URL hai — wahi, kuch extra nahi |
+| **No password** | dost ko link bhejo, wo seedha khol lega |
+| **Discord down?** | website **phir bhi chalti hai** — bot exit nahi karta |
+| **Shared memory** | Discord par bataya naam website par bhi yaad |
+
+Discord ne pehle bhi kai cheezein block ki hain (intents, NSFW, ToS).
+Ab backup hai — **Discord fail kare to users browser se baat kar sakte hain.**
+
+> 📖 Poora detail: [`docs/WEBCHAT.md`](docs/WEBCHAT.md)
+
+---
+
 ## ✨ Features
 
 ### 💬 Chat

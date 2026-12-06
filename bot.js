@@ -56,6 +56,7 @@ const M = require("./lib/media");
 const GEN = require("./lib/generate");
 const V = require("./lib/voice");
 const G = require("./lib/games");
+const W = require("./lib/webchat");
 
 // ============================================================
 //  CRASH GUARDS
@@ -200,6 +201,300 @@ function liveStatus() {
   return { ready, wsPing, wsStatus, destroyed, ...conn, ready };
 }
 
+// ============================================================
+//  WEB CHAT BRAIN — same Mechan, browser se
+//
+//  Discord ka brain yahan reuse hota hai:
+//    • Same personality (P.buildSystemPrompt)
+//    • Same memory (store.users — shared with Discord!)
+//    • Same media engine (M.sfwImage / M.emotionGif)
+//    • Same LLM chain (config.llmModelChain)
+//
+//  Sirf do cheezein different hain:
+//    1. history channel = "web" (Discord ke channels se alag)
+//    2. no NSFW (public link hai — koi 18+ guard nahi chahiye)
+// ============================================================
+
+const WEB_UID_PREFIX = "web_";
+const webHistMap = new Map(); // sid -> [{role, content}]
+const WEB_HIST_MAX = 16;
+
+function webHistoryKey(sid) {
+  return `${W.WEB_CHANNEL}:${sid}`;
+}
+
+function webGetHistory(sid) {
+  if (!webHistMap.has(sid)) webHistMap.set(sid, []);
+  return webHistMap.get(sid);
+}
+
+function webPushHistory(sid, role, content) {
+  const h = webGetHistory(sid);
+  h.push({ role, content });
+  while (h.length > WEB_HIST_MAX) h.shift();
+  // store mein bhi save karo (page refresh par wapas mile)
+  const data = store.get();
+  data.channels[webHistoryKey(sid)] = h.slice(-WEB_HIST_MAX);
+  store.save();
+}
+
+// store se history wapas load karo (restart ke baad bhi)
+function webLoadHistory(sid) {
+  if (webHistMap.has(sid)) return webHistMap.get(sid);
+  const data = store.get();
+  const saved = data.channels[webHistoryKey(sid)];
+  const h = Array.isArray(saved) ? saved.slice(-WEB_HIST_MAX) : [];
+  webHistMap.set(sid, h);
+  return h;
+}
+
+// Sirf SFW — public link hai, koi 18+ content nahi
+const WEB_SFW_ONLY = "🌐 WEB CHAT MODE: public website hai — sirf SFW. " +
+  "18+ requests par cute refusal do (\"ye yahan nahi jaan 😳\"). " +
+  "Lekin normal baat-cheet, photo bhejna, pyaar — sab allowed hai.";
+
+// [IMG:x] aur [GIF:x] tags ko URLs mein badlo
+async function webResolveMedia(text) {
+  const media = [];
+  let out = text;
+
+  // IMG tags
+  const imgRe = /\[IMG:([a-zA-Z_]+)\]/g;
+  const imgs = [...out.matchAll(imgRe)];
+  out = out.replace(imgRe, "").trim();
+
+  for (const [, cat] of imgs.slice(0, 2)) {
+    const lc = String(cat).toLowerCase();
+    // sirf SFW themes — public site
+    const theme =
+      { cute: "anime", anime: "anime", neko: "neko", maid: "maid",
+        uniform: "uniform", selfie: "any", waifu: "anime" }[lc] || "anime";
+    try {
+      const u = await M.sfwImage(theme);
+      if (u) media.push(u);
+    } catch (e) {
+      console.warn("web img:", e?.message);
+    }
+  }
+
+  // Photo maanga par tag nahi diya → force ek image
+  if (!imgs.length && isPhotoRequest(out)) {
+    try {
+      const u = await M.sfwImage("anime");
+      if (u) media.push(u);
+    } catch (e) {
+      console.warn("web forced img:", e?.message);
+    }
+  }
+
+  // GIF tags
+  const gifRe = /\[GIF:\s*([^\]]+)\]/gi;
+  const gifs = [...out.matchAll(gifRe)];
+  out = out.replace(gifRe, "").trim();
+
+  if (gifs.length && media.length < 2) {
+    const keyword = gifs[0][1];
+    let gif = null;
+    try {
+      const emo = M.detectEmotion(keyword);
+      if (emo) gif = await M.emotionGif(emo.emotion, false);
+      if (!gif) gif = await M.sfwGif(keyword);
+    } catch (e) {
+      console.warn("web gif:", e?.message);
+    }
+    if (gif) media.push(gif);
+  }
+
+  // Bache hue tags saaf karo
+  out = out.replace(/\[(IMG|GIF)[^\]]*\]/gi, "").replace(/\s{2,}/g, " ").trim();
+
+  return { text: out, media };
+}
+
+// Web session ka user profile — Discord users se alag namespace
+function webUser(sid) {
+  return store.user(`${WEB_UID_PREFIX}${sid}`, null);
+}
+
+// Render/Cloudflare proxy ke peeche asli IP headers mein hota hai.
+// ⚠️ Socket IP Render ke proxy ka hota hai, user ka nahi.
+function clientIp(req) {
+  const h = req.headers || {};
+  const xff = String(h["x-forwarded-for"] || "").split(",")[0].trim();
+  const cf = String(h["cf-connecting-ip"] || "").trim();
+  const real = String(h["x-real-ip"] || "").trim();
+  return cf || xff || real || req.socket?.remoteAddress || "unknown";
+}
+
+// ── Main handler ──
+async function webChat(req, res, body) {
+  const msg = String(body?.message || "").trim();
+  if (!msg) return jsonReply(res, 400, { error: "message khaali hai" });
+  if (msg.length > 900) return jsonReply(res, 400, { error: "Message bahut lamba hai (900 max)" });
+
+  // session
+  let sid = body?.sid;
+  let sess = sid ? W.getSession(sid) : null;
+  if (!sess) {
+    sid = W.createSession(null);
+    sess = W.getSession(sid);
+  }
+
+  // rate limit (session + IP dono)
+  const rl = W.rateOk(sid, clientIp(req));
+  if (!rl.ok) {
+    return jsonReply(res, 429, {
+      error: `Thoda dheere jaan~ 🥺 ${rl.waitSec}s baad try karo`,
+      sid,
+    });
+  }
+
+  const user = webUser(sid);
+  const history = webLoadHistory(sid);
+
+  // system prompt — Discord wala hi, bas SFW mode
+  const sys = P.buildSystemPrompt({
+    isNsfw: false,
+    user,
+    facts: user?.facts || [],
+    extra: WEB_SFW_ONLY,
+  });
+
+  const messages = [
+    { role: "system", content: sys },
+    ...history.slice(-WEB_HIST_MAX),
+    { role: "user", content: msg },
+  ];
+
+  // LLM chain — Discord wala hi
+  const models = [config.llmModel, ...config.llmModelChain.filter((m) => m !== config.llmModel)];
+  let reply = null;
+  let lastErr = null;
+
+  for (const model of models) {
+    const isReasoning = /gpt-oss|qwen3|deepseek-r1|o1|o3/i.test(model);
+    const params = {
+      model,
+      messages,
+      max_completion_tokens: config.maxTokens,
+      temperature: config.llmTemperature,
+    };
+    if (isReasoning && config.reasoningEffort) params.reasoning_effort = config.reasoningEffort;
+
+    try {
+      let completion;
+      try {
+        completion = await llm.chat.completions.create(params);
+      } catch (e) {
+        if ((e?.status || e?.response?.status) === 400) {
+          completion = await llm.chat.completions.create({
+            model,
+            messages,
+            max_tokens: config.maxTokens,
+            temperature: config.llmTemperature,
+          });
+        } else {
+          throw e;
+        }
+      }
+
+      let content = completion.choices?.[0]?.message?.content?.trim() || "";
+      if (/<think\b/i.test(content)) {
+        content = content.replace(/<think[\s\S]*?<\/think>/gi, "").trim();
+      }
+      if (!content) {
+        console.warn(`web: ${model} khaali reply`);
+        continue;
+      }
+      reply = content;
+      break;
+    } catch (e) {
+      lastErr = e;
+      const st = e?.status || e?.response?.status;
+      if (st === 401 || st === 403) break;
+      console.warn(`web: ${model} fail (${st || e?.message})`);
+    }
+  }
+
+  if (!reply) {
+    console.error("web chat LLM fail:", lastErr?.message);
+    return jsonReply(res, 503, {
+      error: "Mechan thodi busy hai 🥺 ek second baad try karo",
+      sid,
+    });
+  }
+
+  // [REMEMBER: ...] nikalo aur save karo
+  const factRe = /\[REMEMBER:\s*([^\]]+)\]/gi;
+  const facts = [...reply.matchAll(factRe)];
+  reply = reply.replace(factRe, "").trim();
+  for (const m of facts) {
+    const fact = m[1].trim().slice(0, 200);
+    if (fact && !user.facts.includes(fact)) {
+      user.facts.push(fact);
+      if (user.facts.length > 25) user.facts.shift();
+    }
+  }
+
+  // media resolve
+  const { text, media } = await webResolveMedia(reply);
+
+  // history save
+  webPushHistory(sid, "user", msg);
+  webPushHistory(sid, "assistant", text || reply);
+
+  user.stats.messages = (user.stats.messages || 0) + 1;
+  user.lastSeen = Date.now();
+  store.save();
+
+  return jsonReply(res, 200, {
+    sid,
+    reply: text || "...",
+    media: media.length ? media : null,
+  });
+}
+
+// ── History endpoint (page refresh par) ──
+function webHistoryEndpoint(req, res, sid) {
+  if (!sid || !W.getSession(sid)) return jsonReply(res, 200, { messages: [] });
+  const h = webLoadHistory(sid);
+  return jsonReply(res, 200, {
+    messages: h.map((m) => ({ role: m.role, content: m.content })),
+  });
+}
+
+// ── tiny JSON helper ──
+function jsonReply(res, code, obj) {
+  const s = JSON.stringify(obj);
+  res.writeHead(code, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(s),
+  });
+  res.end(s);
+}
+
+// ── body reader ──
+function readJsonBody(req, limit = 64 * 1024) {
+  return new Promise((resolve) => {
+    let data = "";
+    let size = 0;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) { req.destroy(); return finish({}); }
+      data += c;
+    });
+    req.on("end", () => {
+      try { finish(data ? JSON.parse(data) : {}); }
+      catch { finish({}); }
+    });
+    req.on("error", () => finish({}));
+    setTimeout(() => finish({}), 8000);
+  });
+}
+
 function startHealthServer() {
   const port = Number(process.env.PORT) || 3000;
 
@@ -256,20 +551,63 @@ function startHealthServer() {
     );
   };
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
+    const url = (req.url || "/").split("?")[0];
+
     // Browser har page par favicon maangta hai — 204 se chup karao
-    if (req.url === "/favicon.ico" || req.url === "/apple-touch-icon.png") {
+    if (url === "/favicon.ico" || url === "/apple-touch-icon.png") {
       res.writeHead(204, { "Cache-Control": "public, max-age=604800" });
       return res.end();
     }
 
-    // ⚠️ Baaki SAB kuch — wahi ek page.
-    // /ping, /healthz, /mem, /random-kuch-bhi → sab yahi.
+    // ══════════════════════════════════════════════════════
+    //  API — Mechan se baat karne ke liye (website ka brain)
+    // ══════════════════════════════════════════════════════
+
+    // POST /api/chat  {message, sid?} → {sid, reply, media}
+    if (url === "/api/chat" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        return await webChat(req, res, body);
+      } catch (e) {
+        console.error("api/chat:", e?.message);
+        if (!res.headersSent) return jsonReply(res, 500, { error: "Server error 😢" });
+        return;
+      }
+    }
+
+    // GET /api/history?sid=xxx
+    if (url === "/api/history" && req.method === "GET") {
+      const q = new URLSearchParams((req.url || "").split("?")[1] || "");
+      return webHistoryEndpoint(req, res, q.get("sid"));
+    }
+
+    // POST /api/reset — naya session
+    if (url === "/api/reset" && req.method === "POST") {
+      return jsonReply(res, 200, { ok: true });
+    }
+
+    // GET /api/health — online dot
+    // ⚠️ L (liveStatus) startHealthServer ke andar scoped hai — bahar
+    //    use karne se "L is not defined" crash hota tha. Direct call.
+    if (url === "/api/health") {
+      const ls = liveStatus();
+      return jsonReply(res, 200, {
+        ok: true,
+        ready: ls.ready,
+        discord: ls.status || "unknown",
+        uptime: Math.floor(process.uptime()),
+      });
+    }
+
+    // ⚠️ Baaki SAB kuch — wahi ek page (chat UI).
+    // /ping, /healthz, /mem, /random-kuch-bhi → chat page.
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     });
-    res.end(page());
+    res.end(W.page());
   });
 
   // Koi request crash kare to server na mare
@@ -2699,8 +3037,13 @@ function bootDiagnostics() {
       // "Used disallowed intents" / "invalid token" — retry useless hai
       const fatal = /disallowed intents|invalid token|unauthorized|401/i.test(msg);
       if (fatal) {
-        console.error("❌ Fatal login error — token/intents check karo. Process exit.");
-        return process.exit(1);
+        console.error("❌ Fatal login error — token/intents check karo.");
+        // ⚠️ Ab EXIT NAHI karte. Discord down ho, intents block ho,
+        //    token expire ho — WEBSITE phir bhi chalegi. Users browser se
+        //    Mechan se baat kar sakte hain. (User ka main point yahi tha.)
+        console.error("   🌐 Website chalu rahegi — log browser se baat kar sakte hain.");
+        markState("error", { message: msg, webOnly: true });
+        return;
       }
       if (conn.loginRetries < MAX_LOGIN_TRIES) {
         const wait = 8000 * conn.loginRetries;
@@ -2708,8 +3051,16 @@ function bootDiagnostics() {
         setTimeout(tryLogin, wait);
         return;
       }
-      console.error("❌ Login 3 baar fail — process exit (Render restart karega)");
-      process.exit(1);
+      // 3 tries done — par process ZINDA rahe (website ke liye)
+      console.error("❌ Login 3 baar fail — Discord nahi juda.");
+      console.error("   🌐 Website phir bhi chal rahi hai — browser se baat karo.");
+      markState("error", { message: msg, webOnly: true });
+      // 10 min baad dobara koshish (Render restart ki zaroorat nahi)
+      setTimeout(() => {
+        conn.loginRetries = 0;
+        console.log("🔄 Discord login dobara try…");
+        tryLogin();
+      }, 10 * 60 * 1000);
     }
   }
   tryLogin();

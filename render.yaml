@@ -41,3 +41,12 @@ services:
         value: 18plus
       - key: NSFW_CHANNEL_IDS
         value: ""
+
+      # --- WEB CHAT (same link par website) ---
+      # Koi password nahi, koi login nahi. Link kholo → baat karo.
+      # Discord fail hone par bhi website chalti rahegi.
+      - key: WEBCHAT_ENABLED
+        value: "true"
+      # Per-session messages per minute (spam se bachne ke liye)
+      - key: WEBCHAT_RATE_LIMIT
+        value: "12"
