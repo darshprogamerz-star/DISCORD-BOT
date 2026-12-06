@@ -76,6 +76,7 @@ jaye to bot khud force add karta hai.
 | `/cuddleimg` | Cuddle GIF |
 | `/act` | 62 actions mein se koi bhi random GIF |
 | `/nsfwsources` | Kaunse NSFW sources active hain |
+| `/keytest` | **Booru keys ka asli test** — chal rahi hai ya nahi 🔑 |
 | `/gen` | **AI se photo banao** — jo chaho likho, 14 SFW + 5 NSFW styles 🎨 |
 | `/genstyles` | Saare AI photo styles dekho |
 | `/sources` | **Live test** — kaunse sources chal rahe hain 🔍 |
@@ -166,8 +167,11 @@ e621 full · Nekos API · Giphy/Klipy
 > ⚠️ **Gelbooru / Rule34 key:** `api_key` **128 hex chars** hoti hai,
 > `user_id` sirf **7 digit**. Agar page par `&api_key=&user_id=2` dikhe
 > (key khaali) to **"Generate New Key?"** tick → Save → refresh.
-> Bot mein **`/nsfwsources`** chalao — wo key ki health batayega
-> (kitne chars, missing hai ya nahi). Key kabhi log/chat mein print nahi hoti.
+>
+> 🔑 **`/keytest`** chalao — bot **asli API call** karke batayega key
+> chal rahi hai ya nahi, aur fail ho to exact fix. Key kabhi print nahi hoti.
+> Poora snippet (`&api_key=...&user_id=...`) paste kar do to bot khud
+> saaf kar leta hai — quotes, spaces, newlines bhi.
 
 **Dead — mat use karo:** nekos.life (NSFW removed) · waifu.pics · hmtai ·
 Tenor (Google ne band kiya) · AniAPI

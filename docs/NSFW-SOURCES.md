@@ -225,17 +225,85 @@ RULE34_USER_ID=2
 
 ### 🩺 Check karne ka tareeka
 
-Bot mein **`/nsfwsources`** chalao — wo batayega:
+#### 1. `/keytest` — asli API test (BEST)
+
+Ye command **asli API call** karti hai (`limit=1`) aur batati hai key
+sach mein chal rahi hai ya nahi:
+
+```
+/keytest
+```
+
+```
+🔑 Key Test — 2/2 chal rahi hain
+
+✅ Gelbooru · HTTP 200
+> key VALID hai — 1 post mila
+> (412ms)
+
+✅ Rule34 · HTTP 200
+> key VALID hai — 1 post mila
+> (338ms)
+```
+
+**Fail hone par exact reason + fix:**
+
+| Icon | Kind | Matlab |
+|---|---|---|
+| ✅ | `ok` | key chalti hai, posts mile |
+| ✅ | `ok-zero` | key **valid** hai, bas us tag pe 0 results (ye bhi success!) |
+| ⚪ | `missing-both` | key aur user_id dono nahi |
+| ❌ | `missing-key` | `api_key` khaali, sirf user_id hai |
+| ❌ | `missing-uid` | user_id missing |
+| ⚠️ | `short-key` | key 128 se chhoti — adhoori copy |
+| ⚠️ | `bad-uid` | user_id numeric nahi |
+| 🔒 | `rejected` | key reject hui (galat/expire) |
+| 🌐 | `http-error` | HTTP 4xx/5xx |
+| 📄 | `non-json` | HTML/XML aaya (Cloudflare block?) |
+| 🧩 | `bad-json` | JSON toota hua |
+| ⏱️ | `timeout` | 15s mein reply nahi |
+| 📡 | `network` | connection fail |
+
+Sirf ek source test karna ho:
+```
+/keytest source: Rule34
+```
+
+#### 2. `/nsfwsources` — key health panel
 
 ```
 🔑 API KEYS
-> Gelbooru — ⚪ key set nahi (source skip)
+> Gelbooru — ✅ dono sahi (key 128 chars)
+> ↳ asli test ke liye `/keytest` chalao
 > Rule34 — ❌ api_key KHAALI hai (user_id hai: haan)
-> ↳ Account Options → Generate New Key? tick → Save
+> ↳ Account Options → *Generate New Key?* tick → Save
 ```
 
-Aur **`/sources`** ab asli error dikhata hai (`khaali reply` ki jagah
-`AUTH: Missing authentication...`).
+#### 3. `/sources` — live latency test
+
+`khaali reply` ki jagah asli wajah dikhata hai
+(`AUTH: Missing authentication...`).
+
+---
+
+### 🧼 Key copy-paste problems (auto-handled)
+
+Env mein key daalte waqt ye galtiyan bahut common hain. Bot **sab
+automatically saaf** kar deta hai (`cleanCred()` / `cleanUid()`):
+
+| User ne daala | Bot padhta hai |
+|---|---|
+| `"abc123"` (quotes) | `abc123` |
+| `  abc123  ` (spaces) | `abc123` |
+| `abc123\n` (newline) | `abc123` |
+| `abc123\r\n\t` | `abc123` |
+| `&api_key=abc123&user_id=456` (**poora snippet**) | `abc123` |
+| `api_key=abc123` | `abc123` |
+| `user_id=456` (UID field mein) | `456` |
+
+> ⚠️ **Poora snippet paste karna sabse common galti hai.** Rule34 ki
+> settings page `&api_key=...&user_id=...` dikhati hai — log puri string
+> copy kar dete hain. Bot ab khud value nikaal leta hai.
 
 **Rate limit:** 60 req / 60 sec (authenticated)
 

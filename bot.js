@@ -1552,6 +1552,20 @@ const commandBuilders = [
   new SlashCommandBuilder()
     .setName("nsfwsources")
     .setDescription("NSFW ke kaunse sources active hain (debug) 🔍"),
+  new SlashCommandBuilder()
+    .setName("keytest")
+    .setDescription("Booru API keys ASLI test karo — chal rahi hai ya nahi 🔑")
+    .addStringOption((o) =>
+      o
+        .setName("source")
+        .setDescription("Kaunsa source?")
+        .setRequired(false)
+        .addChoices(
+          { name: "🔑 Dono (default)", value: "both" },
+          { name: "Gelbooru", value: "gelbooru" },
+          { name: "Rule34", value: "rule34" }
+        )
+    ),
 
   // --- FREE AI image generation (lib/generate.js) ---
   new SlashCommandBuilder()
@@ -2488,7 +2502,13 @@ async function handleCommand(interaction) {
       if (o.keyLooksShort)
         return `> **${label}** — ⚠️ key sirf **${o.keyLen} chars** *(128 hona chahiye — adhoori copy hui?)*`;
       if (!o.uidIsNumeric) return `> **${label}** — ⚠️ user_id numeric nahi hai`;
-      return `> **${label}** — ✅ dono sahi *(key ${o.keyLen} chars)*`;
+      // Key ka format check — 128 hex chars. Agar hex nahi hai to
+      // shayad user ne kuch aur copy kar diya (username, email...)
+      const hexOk = o.isHex !== false;
+      return (
+        `> **${label}** — ✅ dono sahi *(key ${o.keyLen} chars${hexOk ? "" : ", ⚠️ hex nahi"})*\n` +
+        "> ↳ asli test ke liye `/keytest` chalao"
+      );
     };
     const diag = [
       "\n**🔑 API KEYS**",
@@ -2503,6 +2523,77 @@ async function handleCommand(interaction) {
       .setFooter({ text: "Verified Dec 2026 • /sources = live test" });
 
     return interaction.reply({ embeds: [embed], ephemeral: true });
+  }
+
+  // ---------- /keytest — ASLI API test ----------
+  if (cmd === "keytest") {
+    await interaction.deferReply({ ephemeral: true });
+    const which = interaction.options.getString("source") || "both";
+    const targets = which === "both" ? ["gelbooru", "rule34"] : [which];
+
+    const LBL = { gelbooru: "Gelbooru", rule34: "Rule34" };
+    const ICON = {
+      ok: "✅",
+      "ok-zero": "✅",
+      "missing-both": "⚪",
+      "missing-key": "❌",
+      "missing-uid": "❌",
+      "short-key": "⚠️",
+      "bad-uid": "⚠️",
+      rejected: "🔒",
+      "http-error": "🌐",
+      empty: "🫥",
+      "non-json": "📄",
+      "bad-json": "🧩",
+      timeout: "⏱️",
+      network: "📡",
+    };
+
+    const results = [];
+    for (const src of targets) {
+      const t0 = Date.now();
+      let r;
+      try {
+        r = await M.keyTest(src);
+      } catch (e) {
+        r = { source: src, ok: false, kind: "network", detail: e?.message || "crash", count: 0 };
+      }
+      results.push({ ...r, ms: Date.now() - t0 });
+    }
+
+    const lines = results.map((r) => {
+      const ic = ICON[r.kind] || "❔";
+      let line = `${ic} **${LBL[r.source] || r.source}**`;
+      if (r.http) line += ` · HTTP ${r.http}`;
+      line += `\n> ${r.detail}`;
+      if (r.ok) line += `\n> *(${r.ms}ms)*`;
+      return line;
+    });
+
+    const good = results.filter((r) => r.ok).length;
+    const embed = new EmbedBuilder()
+      .setColor(good === results.length ? 0x57f287 : good > 0 ? 0xfbbf24 : 0xff6b6b)
+      .setTitle(`🔑 Key Test — ${good}/${results.length} chal rahi hain`)
+      .setDescription(lines.join("\n\n").slice(0, 3800))
+      .setFooter({
+        text: "Asli API call (limit=1) • key kabhi print nahi hoti",
+      });
+
+    // Agar fail hai to exact fix batao
+    const missing = results.find((r) => r.kind === "missing-both" || r.kind === "missing-key");
+    const short = results.find((r) => r.kind === "short-key");
+    const rej = results.find((r) => r.kind === "rejected");
+    let advice = null;
+    if (missing) {
+      advice = `Render → Environment → \`${missing.source === "rule34" ? "RULE34" : "GELBOORU"}_API_KEY\` add karo → redeploy.`;
+    } else if (short) {
+      advice = "Key adhoori hai — 128 characters honi chahiye. Account Options → Generate New Key? tick → Save → refresh → dobara copy.";
+    } else if (rej) {
+      advice = "Key reject hui — site par dobara generate karo (purani invalid ho gayi hogi) aur Render mein update karo.";
+    }
+    if (advice) embed.addFields({ name: "🔧 Fix", value: advice.slice(0, 500) });
+
+    return interaction.editReply({ embeds: [embed] });
   }
 
   // ---------- actions ----------
