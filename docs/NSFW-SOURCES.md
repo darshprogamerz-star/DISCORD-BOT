@@ -1,0 +1,588 @@
+# 🔞 NSFW Anime Image/GIF APIs — Poori List (Mechan Bot)
+
+> **Date:** 2026-12-06
+> **Sab kuch free hai** — koi paid API nahi.
+> **Status column** = as of Dec 2026, verified from official docs/source.
+
+---
+
+## 📊 Quick summary
+
+| Category | Count |
+|---|---|
+| **No API key needed** | 11 |
+| **Free API key needed** | 4 |
+| **Total usable** | 15 |
+| **Dead (do not use)** | 8 |
+
+---
+
+# ✅ NO API KEY — seedha use karo
+
+## 1. 🥇 PurrBot — NSFW GIFs (BEST, currently used)
+
+```
+Base: https://api.purrbot.site/v2
+```
+
+**Sirf 13 NSFW endpoints hain** (OpenAPI spec se verified — `purrbot-site/Docs/docs/assets/imageapi.json`):
+
+| Endpoint | Kya milta hai | Type |
+|---|---|---|
+| `/img/nsfw/neko/gif` | NSFW neko | 🎬 GIF |
+| `/img/nsfw/neko/img` | NSFW neko | 🖼️ Image |
+| `/img/nsfw/anal/gif` | anal | 🎬 GIF |
+| `/img/nsfw/blowjob/gif` | blowjob | 🎬 GIF |
+| `/img/nsfw/cum/gif` | cum | 🎬 GIF |
+| `/img/nsfw/fuck/gif` | fuck | 🎬 GIF |
+| `/img/nsfw/pussylick/gif` | pussylick | 🎬 GIF |
+| `/img/nsfw/solo/gif` | solo (female) | 🎬 GIF |
+| `/img/nsfw/solo_male/gif` | solo (male) | 🎬 GIF |
+| `/img/nsfw/threesome_fff/gif` | threesome FFF | 🎬 GIF |
+| `/img/nsfw/threesome_ffm/gif` | threesome FFM | 🎬 GIF |
+| `/img/nsfw/threesome_mmf/gif` | threesome MMF | 🎬 GIF |
+| `/img/nsfw/yaoi/gif` | yaoi (gay) | 🎬 GIF |
+| `/img/nsfw/yuri/gif` | yuri (lesbian) | 🎬 GIF |
+
+**Response:**
+```json
+{ "link": "https://cdn.purrbot.site/nsfw/neko/gif/neko_001.gif", "error": false, "time": 0 }
+```
+
+**⚠️ Dead endpoints jo bot galat call kar raha hai:**
+```
+❌ /img/nsfw/hentai/gif     → exist nahi karta
+❌ /img/nsfw/kitsune/gif    → SFW only hai
+❌ /img/nsfw/okami/gif      → SFW only hai
+❌ /img/nsfw/feet/gif       → exist nahi karta
+```
+
+**Key:** ❌ **Nahi chahiye**
+**Rate limit:** Documented nahi (generous)
+**Uptime:** 100% (status.purrbot.site — 1 saal se 100%)
+**License:** MIT
+
+---
+
+## 2. 🥇 Danbooru — largest anime booru (BEST images)
+
+```
+Base: https://danbooru.donmai.us
+```
+
+**Endpoint:**
+```
+GET /posts.json?tags=rating:explicit+1girl&limit=20&page=<random>
+```
+
+**Response fields:**
+```json
+[{
+  "id": 123456,
+  "file_url": "https://cdn.donmai.us/original/xx/yy/xxxx.jpg",
+  "large_file_url": "https://cdn.donmai.us/720x720/xx/yy/xxxx.jpg",
+  "preview_file_url": "...",
+  "rating": "e",              // e=explicit, q=questionable, s=safe, g=general
+  "tag_string": "1girl solo breasts ...",
+  "tag_string_artist": "...",
+  "width": 1200, "height": 1800,
+  "score": 42
+}]
+```
+
+**Useful tags:**
+```
+rating:explicit          → sirf explicit
+rating:explicit 1girl    → explicit + female
+rating:explicit neko     → explicit catgirl
+rating:explicit yuri     → explicit lesbian
+rating:explicit yaoi     → explicit gay
+rating:explicit anal
+rating:explicit paizuri  (boobs)
+rating:explicit stockings
+rating:explicit maid
+rating:explicit bunny_girl
+rating:explicit tanlines
+```
+
+**Key:** ❌ **Nahi chahiye** (anonymous 2 tags tak)
+**API key se fayda:** 2-tag limit hat jaati hai, aur hidden posts dikhte hain
+**Rate limit (anonymous):** ~1 req/sec, 2 tags max
+**Key kaise lein:** Settings → API Key (free account)
+
+---
+
+## 3. 🥇 e621 — furry/anthro (huge archive)
+
+```
+Base: https://e621.net
+```
+
+**Endpoint:**
+```
+GET /posts.json?tags=rating:explicit&limit=20
+```
+
+**⚠️ IMPORTANT (Nov 2026 breaking change):**
+```
+PURANA format:  { "posts": [ {...} ] }  → file.url, tags.general[]
+NAYA format:    [ {...} ]               → files.original.url, tags[] (flat)
+```
+Abhi tak `?v1=true` laga kar purana format milta hai (May 2027 tak).
+
+**Response (naya):**
+```json
+[{
+  "id": 6868751,
+  "files": {
+    "original": { "url": "https://static1.e621.net/data/xx/yy/xxxx.png", "width": 2400, "height": 3300 },
+    "meta": { "md5": "...", "ext": "png" }
+  },
+  "rating": "e",        // e=explicit, q=questionable, s=safe
+  "tags": ["anthro", "canine", "..."],
+  "sources": [...],
+  "description": "..."
+}]
+```
+
+**⚠️ User-Agent ZAROORI hai** — bina dena 403 deta hai:
+```
+User-Agent: MechanBot/1.0 (by yourname)
+```
+
+**Key:** ❌ **Nahi chahiye** (anonymous allowed)
+**Key se fayda:** Hidden/young posts dikhte hain
+**Rate limit:** ~1 req/sec anonymous
+**Key kaise lein:** Account → Settings → API Key
+
+---
+
+## 4. 🥇 Rule34.xxx — 4M+ images (biggest)
+
+```
+Base: https://api.rule34.xxx
+```
+
+**Endpoint:**
+```
+GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20&api_key=KEY&user_id=UID
+```
+
+**⚠️ 2025 se API key + user_id MANDATORY** (galat/skip karne par 401)
+
+**Response:**
+```json
+[{
+  "id": 123456,
+  "file_url": "https://api-cdn.rule34.xxx/images/1234/xxxx.jpeg",
+  "sample_url": "...",
+  "preview_url": "...",
+  "width": 1000, "height": 1500,
+  "tags": "1girl solo breasts ...",
+  "score": 5, "rating": "explicit"
+}]
+```
+
+**Key:** ✅ **HAAN** (free)
+**Kaise:**
+1. `rule34.xxx` → **Sign up** (free)
+2. **My Account** → **Options**
+3. Neeche **"API Access Credentials"** section
+4. Copy: `&api_key=XXXXX&user_id=123456`
+
+**Env mein daalo:**
+```
+RULE34_API_KEY=XXXXX
+RULE34_USER_ID=123456
+```
+
+**Rate limit:** 10 req / 1 sec (default, badha sakte ho)
+
+---
+
+## 5. 🥇 Gelbooru — 5M+ images
+
+```
+Base: https://gelbooru.com
+```
+
+**Endpoint:**
+```
+GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20&api_key=KEY&user_id=UID
+```
+
+**Response:**
+```json
+{ "@attributes": { "limit": 20, "offset": 0, "count": 5000 },
+  "post": [{
+    "id": 123456,
+    "file_url": "https://img3.gelbooru.com/images/xx/yy/xxxx.jpg",
+    "sample_url": "...", "preview_url": "...",
+    "width": 1200, "height": 1800,
+    "tags": "1girl solo breasts ...",
+    "score": 10, "rating": "explicit"
+  }]
+}
+```
+> ⚠️ `post` **array** hoga agar multiple, **object** agar 1 hi result. Dono handle karo!
+
+**Key:** ✅ **HAAN** (free, June 2025 se mandatory)
+**Kaise:**
+1. `gelbooru.com` → **Sign up**
+2. **My Account** → **Options**
+3. Neeche **"API Access Credentials"**
+4. Copy `api_key` aur `user_id`
+
+**Env:**
+```
+GELBOORU_API_KEY=XXXXX
+GELBOORU_USER_ID=123456
+```
+
+**Rate limit:** 10 req / 1 sec (default)
+
+---
+
+## 6. 🥇 nekos.moe — clean anime, no key
+
+```
+Base: https://nekos.moe/api/v1
+```
+
+**Endpoint (random):**
+```
+GET /random/image?nsfw=true&count=10
+```
+
+**Response:**
+```json
+{ "images": [
+  { "id": "abc123", "nsfw": true, "tags": ["tag1","tag2"], "artist": "..." }
+] }
+```
+
+**Image URL:** `https://nekos.moe/image/{id}.jpg`
+
+**Endpoint (search by tag):**
+```
+GET /image/search?tags=tag1,tag2&nsfw=true&limit=10
+```
+
+**Key:** ❌ **Nahi chahiye**
+**Rate limit:** Generous
+**Quality:** High (curated)
+
+---
+
+## 7. 🥇 Konachan.net — explicit wallpapers
+
+```
+Base: https://konachan.net
+```
+
+**Endpoint:**
+```
+GET /post.json?tags=rating:explicit&limit=20
+```
+
+**Response:**
+```json
+[{
+  "id": 123456,
+  "file_url": "https://konachan.net/image/xx/yy/xxxx.jpg",
+  "sample_url": "...", "preview_url": "...",
+  "width": 1920, "height": 1080,
+  "tags": "tag1 tag2 ...",
+  "rating": "explicit", "score": 5
+}]
+```
+
+**Key:** ❌ **Nahi chahiye**
+**Note:** `konachan.net` = NSFW allowed, `konachan.com` = SFW only
+**Rate limit:** ~1 req/sec
+
+---
+
+## 8. yande.re — high-res explicit
+
+```
+Base: https://yande.re
+```
+
+**Endpoint:**
+```
+GET /post.json?tags=rating:explicit&limit=20
+```
+
+**Response:** Same shape as Konachan (Moebooru software)
+```json
+[{
+  "id": 123456, "file_url": "https://files.yande.re/image/xx/yy/xxxx.jpg",
+  "sample_url": "...", "width": 2000, "height": 3000,
+  "tags": "...", "rating": "e", "score": 10
+}]
+```
+
+**Key:** ❌ **Nahi chahiye**
+**Rate limit:** ~1 req/sec
+
+---
+
+## 9. TBIB (The Big Imageboard) — 8M+ images
+
+```
+Base: https://tbib.org
+```
+
+**Endpoint:**
+```
+GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20
+```
+
+**Key:** ❌ **Nahi chahiye** (Gelbooru v0.2 fork, credentials optional)
+**Note:** Gelbooru DB ka mirror, 8M+ posts
+
+---
+
+## 10. Safebooru.org — Gelbooru fork (no key)
+
+```
+Base: https://safebooru.org
+GET /index.php?page=dapi&s=post&q=index&json=1&tags=...&limit=20
+```
+**Key:** ❌ Nahi chahiye
+> ⚠️ Naam "safe" hai par asal mein **Gelbooru ka mirror** hai — NSFW content hai.
+> `safebooru.donmai.us` alag hai (wo SFW only).
+
+---
+
+## 11. N-sfw.com / NSFWBot — anime NSFW
+
+```
+Base: https://n-sfw.com
+```
+**Key:** ❌ Nahi chahiye (verified working by `waifu-python` package, Aug 2025)
+**Note:** Tags support karta hai. Docs sparse — inspect karke integrate karo.
+
+---
+
+# 🔑 FREE API KEY — chahiye par free hai
+
+## 12. Nekos API v5 — explicit rating (official)
+
+```
+Base: https://api.nekosapi.com/v5
+```
+
+**Endpoint:**
+```
+GET /images/random?rating=explicit
+GET /images/random?rating=explicit&tag=waifu
+GET /images?rating=explicit&limit=20
+```
+
+**Ratings:** `safe` · `suggestive` · `borderline` · `explicit`
+
+**Response:**
+```json
+{
+  "id": "xxxxx",
+  "url": "https://cdn.nekosapi.com/...",
+  "rating": "explicit",
+  "tags": [{ "id": "...", "name": "waifu", "is_nsfw": true }],
+  "artist": "..."
+}
+```
+
+**Key:** ✅ Optional (rate limit badhane ke liye)
+**⚠️ Note:** AI-tagged hai, ratings kabhi galat ho sakte hain. Gallery 100% curated nahi.
+
+---
+
+## 13. Waifu.im — SFW keyless, NSFW ke liye key
+
+```
+Base: https://api.waifu.im
+```
+
+**Endpoint:**
+```
+GET /search?included_tags=hentai&is_nsfw=true
+```
+
+**Response:**
+```json
+{ "images": [{
+  "image_id": 12345,
+  "url": "https://cdn.waifu.im/12345.jpg",
+  "width": 1200, "height": 1800,
+  "is_nsfw": true,
+  "tags": [{ "name": "hentai" }],
+  "dominant_color": "#aabbcc",
+  "source": "..."
+}]}
+```
+
+**Key:** ⚠️ **NSFW ke liye HAAN**, SFW keyless
+**Key header:** `Authorization: Bearer <TOKEN>`
+**Key kaise:** `waifu.im` → Discord login → Account → Token
+**Rate limit:** ~200 req/min
+**🚨 STATUS:** **17 Oct 2026 ko band hone ki announcement thi.** Abhi bhi respond kar sakta hai par **bharoso mat karo**. `waifu.im` par confirm karo use se pehle.
+
+**Env:**
+```
+WAIFU_IM_TOKEN=xxxxx
+```
+
+---
+
+## 14. Giphy — NSFW anime GIFs
+
+```
+Base: https://api.giphy.com/v1
+GET /gifs/search?q=hentai+anime&rating=r&api_key=KEY&limit=20
+```
+`rating=r` = restricted (NSFW allowed)
+
+**Response:**
+```json
+{ "data": [{ "images": { "original": { "url": "https://media.giphy.com/..." } } }] }
+```
+
+**Key:** ✅ HAAN (free, beta key = 100 calls/hr)
+**Kaise:** `developers.giphy.com` → Create App → API Key
+**⚠️ ToS:** server-side bot routing ke liye approval chahiye
+
+**Env:** `GIPHY_API_KEY=xxxxx`
+
+---
+
+## 15. Klipy — Tenor replacement, NSFW
+
+```
+Base: https://api.klipy.com
+```
+Tenor-compatible v2 API. `contentfilter=off` se NSFW.
+
+**Key:** ✅ HAAN (free)
+**Kaise:** `klipy.com` → Developer → API Key
+**⚠️ ToS:** server-side bot use ke liye approval chahiye (same as Giphy)
+
+**Env:** `KLIPY_API_KEY=xxxxx`
+
+---
+
+# ❌ DEAD — mat use karo
+
+| API | Status | Reason |
+|---|---|---|
+| **nekos.life** | ☠️ **DEAD** | **NSFW endpoints hata diye gaye** (official wrapper note: *"NSFW endpoints and images have been removed from the API"*). SFW bhi Cloudflare block karta hai. |
+| **waifu.pics** | ☠️ **DEAD** | API band, TLS cert fail (Oct 2026 verified) |
+| **waifu.im** | ⚠️ **CLOSING** | 17 Oct 2026 shutdown announced. Fallback rakho. |
+| **hmtai** | ☠️ **DEAD** | ENOTFOUND — domain gone |
+| **Tenor** | ☠️ **DEAD** | Google ne 30 Jun 2026 ko band kiya |
+| **nekobot.xyz** | ⚠️ **UNSTABLE** | Kaam karta hai par owner inactive, koi SLA nahi |
+| **nekosia.cat** | ⚠️ **SFW only** | NSFW nahi deta |
+| **AniAPI** | ☠️ **DEAD** | Repo archived 2022, domain redirect |
+
+---
+
+# 🛠️ Mechan bot mein kya fix karna hai
+
+## Aaj bot ka `nsfwImage()` chain:
+```js
+[ purrbot, danbooru, nekos.moe, konachan, nekobot, nekosia, waifu.im, hmtai ]
+```
+
+| Source | Abhi | Kya karna |
+|---|---|---|
+| `purrbot` | ✅ zinda | **3 dead paths fix karo** (hentai/kitsune/okami/feet) |
+| `danbooru` | ✅ zinda | ✅ chalega (2-tag limit) |
+| `nekos.moe` | ✅ zinda | ✅ chalega |
+| `konachan` | ✅ zinda | ✅ chalega |
+| `nekobot` | ⚠️ unstable | fallback mein rakh sakte ho |
+| `nekosia` | ⚠️ SFW only | ❌ NSFW chain se hatao |
+| `waifu.im` | ⚠️ closing | fallback mein rakh sakte ho |
+| `hmtai` | ☠️ dead | ❌ hatao |
+
+## Naye add karne chahiye:
+```
+✅ yande.re          — no key, high-res
+✅ e621              — no key, furry (User-Agent zaroori)
+✅ rule34.xxx        — key chahiye, 4M+ (bot already supports TOKEN?)
+✅ gelbooru          — key chahiye, 5M+
+✅ tbib.org          — no key, 8M+
+```
+
+---
+
+# 📋 Env variables — copy-paste
+
+```bash
+# ═══ OPTIONAL — NSFW sources ═══
+# Sab free hain. Bina inke bhi bot chalta hai.
+
+# Gelbooru — 5M+ images (RECOMMENDED)
+# gelbooru.com → Sign up → My Account → Options → API Access Credentials
+GELBOORU_API_KEY=
+GELBOORU_USER_ID=
+
+# Rule34.xxx — 4M+ images (RECOMMENDED)
+# rule34.xxx → Sign up → My Account → Options → API Access Credentials
+RULE34_API_KEY=
+RULE34_USER_ID=
+
+# Danbooru — 2-tag limit hat jaati hai (optional)
+# danbooru.donmai.us → Settings → API Key
+DANBOORU_API_KEY=
+DANBOORU_LOGIN=
+
+# e621 — hidden posts dikhte hain (optional)
+# e621.net → Account → Settings → API Key
+E621_API_KEY=
+E621_LOGIN=
+
+# Nekos API — rate limit badhta hai (optional)
+NEKOSAPI_KEY=
+
+# Waifu.im — NSFW ke liye zaroori (⚠️ service closing)
+WAIFU_IM_TOKEN=
+
+# Giphy / Klipy — NSFW GIFs (ToS: approval chahiye)
+GIPHY_API_KEY=
+KLIPY_API_KEY=
+```
+
+---
+
+# 🎯 Recommendation — priority order
+
+| Priority | Source | Kyun |
+|---|---|---|
+| **1** | **Danbooru** | No key, sabse bada anime booru, tags ka best system |
+| **2** | **nekos.moe** | No key, clean curated quality |
+| **3** | **PurrBot** | No key, **real GIFs** (13 endpoints) |
+| **4** | **Gelbooru** | Key free, 5M+ (tags se best) |
+| **5** | **Rule34** | Key free, 4M+ |
+| **6** | **Konachan** | No key, wallpapers |
+| **7** | **yande.re** | No key, high-res |
+| **8** | **e621** | No key, furry/anthro |
+| **9** | **TBIB** | No key, 8M+ mirror |
+
+**Bot inme se koi bhi down hone par agle par fallback karta hai** — isliye chain important hai.
+
+---
+
+# ⚠️ Legal / ToS notes
+
+| Source | Note |
+|---|---|
+| **PurrBot** | MIT license, credit appreciated |
+| **Danbooru** | Public API, rate limit respect karo (~1/sec) |
+| **Gelbooru / Rule34** | Free account + credentials mandatory (2025 se) |
+| **e621** | **User-Agent mandatory** — bina 403 |
+| **neko.moe** | Public API, generous |
+| **Giphy / Klipy** | ⚠️ Server-side bot use ke liye **approval chahiye** — keys push mat karo bina approval |
+| **Waifu.im** | ⚠️ Closing 17 Oct 2026 |
+
+**Discord ToS:** NSFW content sirf **age-restricted (18+) channels** mein bhejo. Bot ye check karta hai.

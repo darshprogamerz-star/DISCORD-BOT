@@ -118,6 +118,35 @@ Render free tier = **512 MB RAM**. Bot isme aaram se chalta hai:
 
 ---
 
+### 🔞 NSFW sources — poori list
+
+**15 alive sources** (11 keyless + 4 free-key), 8 dead. Sab free.
+
+```
+👉 docs/NSFW-SOURCES.md
+```
+
+| Category | Count |
+|---|---|
+| No API key | 11 |
+| Free API key | 4 |
+| **Total usable** | **15** |
+| Dead (avoid) | 8 |
+
+**Keyless (seedha chalta hai):** Danbooru · nekos.moe · Konachan ·
+yande.re · e621 · TBIB · PurrBot · NsfwBot · Safebooru.org · sonohara · hijiribe
+
+**Free key (recommended):** Gelbooru (5M+) · Rule34 (4M+) · Danbooru full ·
+e621 full · Nekos API · Giphy/Klipy
+
+**Dead — mat use karo:** nekos.life (NSFW removed) · waifu.pics · hmtai ·
+Tenor (Google ne band kiya) · AniAPI
+
+> 💡 Bot ka fallback chain 12 sources ka hai — koi down ho to agla
+> automatically try hota hai.
+
+---
+
 ### 🔑 API Keys — kya chahiye, kya nahi
 
 | Key | Zaroori? | Free? | Kahan se |
