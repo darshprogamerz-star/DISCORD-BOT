@@ -1,5 +1,5 @@
 // ============================================================
-//  tests/webchat-all-commands.js — saare 106 commands live test
+//  tests/webchat-all-commands.js — saare 171 commands live test
 //
 //  Har command ko required options ke saath call karta hai aur
 //  check karta hai ki 200 + kuch output aaya.
@@ -54,7 +54,7 @@ setTimeout(async () => {
   const j = await (await fetch(B + "/api/commands")).json();
   const cmds = j.commands || [];
   console.log("── " + cmds.length + " commands ──");
-  t("106 commands", cmds.length === 106, cmds.length);
+  t("171 commands", cmds.length === 171, cmds.length);
 
   const fails = [];
   const empties = [];

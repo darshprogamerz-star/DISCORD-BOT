@@ -203,6 +203,30 @@ const fakeDiscord = {
       const o = { type: 1, name: "", description: "", options: [],
         setName(n) { this.name = n; return this; },
         setDescription(d) { this.description = d; return this; },
+        // SlashCommandSubcommandBuilder bhi options leta hai (v14 mein hai)
+        addStringOption(cb2) { return this._opt(3, "string", cb2); },
+        addIntegerOption(cb2) { return this._opt(4, "integer", cb2); },
+        addBooleanOption(cb2) { return this._opt(5, "boolean", cb2); },
+        addUserOption(cb2) { return this._opt(6, "user", cb2); },
+        addChannelOption(cb2) { return this._opt(7, "channel", cb2); },
+        addNumberOption(cb2) { return this._opt(10, "number", cb2); },
+        _opt(type, kind, cb2) {
+          const opt = this._newOpt(type, kind);
+          if (typeof cb2 === "function") cb2(opt);
+          this.options.push(opt);
+          return this;
+        },
+        _newOpt(type, kind) {
+          const opt = {
+            type, kind, name: "", description: "", required: false, choices: [],
+            setName(n) { this.name = n; return this; },
+            setDescription(d) { this.description = d; return this; },
+            setRequired(r) { this.required = !!r; return this; },
+            setAutocomplete(a) { this.autocomplete = !!a; return this; },
+            addChoices(...cs) { this.choices.push(...cs.flat()); return this; },
+          };
+          return opt;
+        },
       };
       if (typeof cb === "function") cb(o);
       return this._addOpt(o);

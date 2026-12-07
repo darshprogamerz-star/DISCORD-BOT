@@ -245,7 +245,7 @@ client <script> parses via vm.Script   ← yahi bug ek baar panel toda tha
 
 ---
 
-## ⌘ Saare 106 commands website par
+## ⌘ Saare 171 commands website par
 
 **Sab kuch chalega** — jo Discord mein hai, wahi website par. **Koi duplicate
 code nahi.**
@@ -275,10 +275,14 @@ const out = interaction._snapshot(); // → { content, embeds, components, files
 |---|---|
 | 💬 Chat | 6 |
 | 🌸 Images | 6 |
-| 🎲 Actions (hug, pat, kiss…) | 59 |
-| 🎲 Games | 9 |
-| ❤️ Economy | 6 |
-| 💞 Relationship | 4 |
+| 🎲 Actions (hug, pat, kiss…) | 78 |
+| 🎲 Games | 23 |
+| 💬 Fun | 10 |
+| 💞 Social | 9 |
+| 💞 Relationship | 5 |
+| 🔧 Tools | 9 |
+| 🔞 NSFW | 2 |
+| ❤️ Economy | 7 |
 | 🎨 AI Photo | 2 |
 | 🛠 Utility | 13 |
 | 🛠 Debug | 1 |
@@ -290,7 +294,7 @@ const out = interaction._snapshot(); // → { content, embeds, components, files
 ```
 🔍 [command dhoondho...]
 
-[Sab (106)] [🎲 Actions (59)] [❤️ Economy (6)] [🌸 Images (6)] ...
+[Sab (171)] [🎲 Actions (78)] [🎲 Games (23)] [💬 Fun (10)] [💞 Social (9)] [🔧 Tools (9)] ...
 
 🎲 ACTIONS
   /hug           Mechan ko Hug karo 🤗
@@ -511,7 +515,7 @@ if (r.status === 429) {
 ```
 tests/photo-request.js         18/18  isPhotoRequest cases
 tests/webchat-photo-repeat.js   6/6   photo 5x alag, negation, /img 3x
-All 106 commands:              106/106 PASS
+All 171 commands:              171/171 PASS
 ```
 
 ---
@@ -976,7 +980,7 @@ Web:     /ship naam1:Rahul naam2:Priya
 
 ```
 tests/webchat-no-user-options.js    15/15 PASS
-  106 commands · 0 USER · 0 CHANNEL · 0 ROLE · 0 ATTACHMENT
+  171 commands · 0 USER · 0 CHANNEL · 0 ROLE · 0 ATTACHMENT
   0 "ID"/discord wording · 20 valid option-commands
   12 actions chale · /ship text · page clean
 
@@ -985,6 +989,152 @@ tests/webchat-option-sweep.js      audit (manual)
 ```
 
 ---
+
+---
+
+## 🛍️ Shop v2 + 55 naye commands (Dec 2026)
+
+### Shop — 5 se 36 items
+
+Pehle sirf 5 outfits the. Ab **36 items, 3 categories**:
+
+| Type | Count | Range | Kya karta hai |
+|---|---|---|---|
+| 👗 **Outfit** | 15 | 100–650 ❤️ | Kharido → Mechan pehanti hai (`/outfit` se change) |
+| 🎁 **Gift** | 14 | 20–800 ❤️ | Kharido → Mechan ko do → **hearts + XP wapas** |
+| 🍙 **Food** | 7 | 15–60 ❤️ | Khilao → chhoti boost + reaction |
+
+**Outfits (15):** maid 100 · school 150 · kimono 200 · bunny 250 · dress 300 ·
+nurse 320 · idol 350 · catgirl 380 · witch 400 · santa 420 · yukata 450 ·
+gym 480 · china 500 · angel 600 · devil 650
+
+**Gifts (14):** flower 20 · chocolate 30 · love_letter 40 · rose 50 · teddy 60 ·
+perfume 80 · necklace 200 · photo_album 300 · star 350 · date_night 400 ·
+ring 500 · moon 700 · crown 800 · wish 1000
+
+**Food (7):** coffee 15 · icecream 20 · cake 25 · bubbletea 25 · ramen 30 ·
+sushi 45 · bento 60
+
+> 🎁 **Gift mechanic:** gift kharidne ke baad `/gift` se do — Mechan blush karti
+> hai, hearts ka kuch part wapas milta hai, aur gift tumhare profile mein
+> save hota hai (`user.gifts`, max 50).
+
+`/shop` ab type-wise sections mein dikhta hai (Outfit / Gift / Food), har
+section mein price + kya hota hai.
+
+### Naye commands — 55
+
+**🎲 Games (14 naye → total 23):**
+`/dice` `/coinflip` `/slot` `/roulette` `/rps` `/mathquiz` `/scramble`
+`/hangman` `/emojiquiz` `/wouldyou` `/neverhave` `/hottake` `/rate` `/guess`
+
+- `/guess` do-step game hai: pehle bina number (game start), phir `number:` ke
+  saath (guess). 100 ke andar, tries count hote hain, jeetne par +20 ❤️.
+- `/mathquiz` mein 3 difficulty, 4 options, answer spoiler mein.
+- `/rps` mein Mechan ka apna choice + emoji.
+
+**💬 Fun (10 naye):**
+`/compliment` `/cheer` `/inspire` `/joke` `/pun` `/fact` `/quote` `/story`
+`/riddle` `/hugall`
+
+Sab mein multiple hand-written Hinglish lines hain (random pick), koi LLM call
+nahi — **free tier safe**.
+
+**🔞 NSFW (2 naye):**
+`/lewd` (12 types) `/lewdgif`
+
+> Discord par sirf `#18plus` ya DM mein. Website par **18+ mode ON** hona
+> chahiye (header ka 🔞 button). SFW mode mein ye commands politely block ho
+> jaati hain — pehle web par ye galti se allowed thi (`isDMBased()` ki wajah
+> se), **ab fix hai**.
+
+**💞 Social (9 naye):**
+`/promise` `/apologize` `/forgive` `/jealous` `/confess` `/brag` `/marry`
+`/kissgoodnight` `/dateidea`
+
+- `/marry` **stage-gated** hai — Girlfriend/Wife stage se pehle propose nahi
+  hota (Level 12 = Wife).
+- `/dateidea` 10 ideas deta hai (rooftop chaand se cafe tak).
+
+**🔧 Tools (9 naye):**
+`/reverse` `/count` `/password` `/uuid` `/random` `/choose` `/timestamp`
+`/invite` `/say`
+
+- `/password` 8–32 chars, symbols included.
+- `/count` max 20 tak (spam se bachne ke liye).
+- `/say` 500 chars tak trim.
+- `/timestamp` IST + Unix epoch dono.
+
+**➕ `/stage`** — abhi ka rishta embed mein (level, hearts, streak, agla stage).
+
+**➕ `/gift`** — gift dene ka alag command (pehle sirf `/buy` tha).
+
+### Actions 59 → 78
+
+19 naye: `awoo` `wag2` `blush2` `snuggle` `hold` `lean` `forehead` `pillow`
+`tease` `squeeze` `boop` `nuzzle` `siptea` `peek` `hide` `sleepy2` `shy2`
+`pout2` `heart_hands`.
+
+Sab GIF-backed hain (Nekos.best → SFW fallback).
+
+### ⚠️ Discord ki 100 slash limit — action groups
+
+Discord ek bot ko **max 100 top-level slash commands** deta hai. 78 actions +
+93 aur commands = **171** — limit cross ho jaati.
+
+**Solution:** actions ko **5 group commands** mein baant diya:
+
+```
+/affection  hug cuddle snuggle hold handhold lean forehead kiss ...  (17)
+/playful    poke tickle tease boop pillow kabedon bite nom ...        (19)
+/reaction   laugh clap thumbsup salute nod smile wink cry ...         (17)
+/silly      slap bonk punch kick tableflip facepalm nope ...         (19)
+/social     wave handshake highfive feed lurk celebrate              (6)
+```
+
+Discord par: `/affection hug` · **Website par: `/hug` seedha** (flat, jaisa
+pehle tha). Web list builder groups ko expand kar deta hai, isliye website ke
+171 buttons waise hi hain.
+
+**Result:** Discord registration = **98 commands** (100 ke andar ✓), website =
+**171 commands**.
+
+### Naye tests
+
+`tests/shop-and-new-commands.js` — **99 checks**:
+
+- 171 web commands, sahi categories
+- saare 14 games chale + edge cases (dice count, mathquiz 4 options, slot 3
+  reels, rps invalid, guess two-step)
+- 10 fun commands
+- NSFW: SFW block + 18+ mode ON chala
+- 9 social (marry level gate)
+- 9 tools (reverse, count cap, password min/max, uuid v4 format, random swap,
+  say 500 trim)
+- `/stage` embed fields
+- shop: 3 sections + 9 items present, buy/gift wallet check, outfit list
+- action groups: 5 groups defined, web par flat
+- Discord count ≤ 100
+
+```
+node tests/shop-and-new-commands.js
+→ PASS: 99   FAIL: 0
+```
+
+### Jo bug mile aur fix hue
+
+1. **`\n` literal** — heredoc se likhe handlers mein `\\n` double-escape ho gaya
+   tha, isliye Discord/website par literal `\n` dikh raha tha. 74 jagah fix.
+2. **Web par NSFW allowed tha** — `isAdultAllowed()` web channel ko DM samajh
+   ke `true` return karta tha. Ab `web:` channel ke liye `channel.nsfw` (18+
+   modal consent) check hota hai.
+3. **Embed footer web par gayab** — `/help` ka footer object `{text}` tha,
+   serializer string expect kar raha tha. Dono handle.
+4. **Actions sab "Utility" category mein** — naye builders ke liye
+   `CMD_CATEGORY` entries missing thi. 45+ entries add ki.
+5. **Test counts purane** — 106 → 171, 20 → 34 options.
+6. **discord.js stub** mein `addSubcommand` ke andar options support nahi tha —
+   stub update kiya (asli v14 jaisa).
 
 ## 🔞 NSFW mode (website par)
 

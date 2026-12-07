@@ -13,7 +13,7 @@ setTimeout(async () => {
   console.log('── FINAL SWEEP ──');
   const r1 = await fetch(B + '/api/commands');
   const j1 = await r1.json();
-  t('106 commands', j1.commands.length === 106, j1.commands.length);
+  t('171 commands', j1.commands.length === 171, j1.commands.length);
 
   let userOpts = 0, chanOpts = 0, roleOpts = 0, attOpts = 0;
   let idWording = [];
@@ -35,7 +35,7 @@ setTimeout(async () => {
 
   console.log('\n── COMMANDS WITH OPTIONS (sab valid) ──');
   const withOpts = j1.commands.filter(c => (c.options||[]).length);
-  t('20 commands with options', withOpts.length === 20, withOpts.length);
+  t('34 commands with options', withOpts.length === 34, withOpts.length);
   const validTypes = new Set([3,4,5,10]);
   let badType = [];
   withOpts.forEach(c => (c.options||[]).forEach(o => {

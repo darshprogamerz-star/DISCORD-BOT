@@ -417,6 +417,31 @@ const CMD_CATEGORY = {
   remind: "🛠 Utility", reminders: "🛠 Utility", afk: "🛠 Utility",
   study: "🛠 Utility", stats: "🛠 Utility", voice: "🛠 Utility",
   autoreact: "🛠 Utility", webhooktest: "🛠 Debug", debug: "🛠 Debug",
+
+  // ── naye games (15) ──
+  dice: "🎲 Games", coinflip: "🎲 Games", slot: "🎲 Games",
+  roulette: "🎲 Games", rps: "🎲 Games", mathquiz: "🎲 Games",
+  scramble: "🎲 Games", hangman: "🎲 Games", emojiquiz: "🎲 Games",
+  wouldyou: "🎲 Games", neverhave: "🎲 Games", hottake: "🎲 Games",
+  rate: "🎲 Games", guess: "🎲 Games",
+  // ── naye fun (10) ──
+  compliment: "💬 Fun", cheer: "💬 Fun", inspire: "💬 Fun",
+  joke: "💬 Fun", pun: "💬 Fun", fact: "💬 Fun",
+  quote: "💬 Fun", story: "💬 Fun", riddle: "💬 Fun",
+  hugall: "💬 Fun",
+  // ── NSFW (2) ──
+  lewd: "🔞 NSFW", lewdgif: "🔞 NSFW",
+  // ── social (9) ──
+  promise: "💞 Social", apologize: "💞 Social", forgive: "💞 Social",
+  jealous: "💞 Social", confess: "💞 Social", brag: "💞 Social",
+  marry: "💞 Social", kissgoodnight: "💞 Social", dateidea: "💞 Social",
+  // ── economy (2) ──
+  gift: "❤️ Economy",
+  // ── utility (10) ──
+  reverse: "🔧 Tools", count: "🔧 Tools", password: "🔧 Tools",
+  uuid: "🔧 Tools", random: "🔧 Tools", choose: "🔧 Tools",
+  timestamp: "🔧 Tools", invite: "🔧 Tools", say: "🔧 Tools",
+  stage: "💞 Relationship",
 };
 
 function categoryOf(name) {
@@ -492,6 +517,25 @@ function webCommandList() {
       // sirf required user/channel option — web par bekaar
       continue;
     }
+
+    // ── Action groups ko web par FLAT dikhao ──
+    // Discord par /affection hug hai, par website par /hug seedha chalna
+    // chahiye (78 alag buttons, group ke andar chhupaye nahi).
+    if (ACTION_GROUP_BY_NAME[c.name]) {
+      const grp = ACTION_GROUP_BY_NAME[c.name];
+      for (const sub of grp.subs) {
+        const a = ACTIONS[sub];
+        if (!a) continue;
+        out.push({
+          name: sub,
+          description: `${a.emoji} ${a.label}`.slice(0, 100),
+          category: "🎲 Actions",
+          options: [],
+        });
+      }
+      continue;
+    }
+
     out.push({
       name: c.name,
       description: c.description || "",
@@ -1089,6 +1133,12 @@ setInterval(() => {
 // ============================================================
 function isAdultAllowed(channel) {
   if (!channel) return false;
+  // ⚠️ Web channel shim isDMBased()=true deta hai (Discord DM jaisa), jisse
+  //    har web user ko NSFW allow ho jaata tha. Web par 18+ mode session
+  //    ka `nsfw` flag hi consent hai — wahi channel.nsfw se aata hai.
+  if (typeof channel.id === "string" && channel.id.startsWith("web:")) {
+    return channel.nsfw === true;
+  }
   if (channel.isDMBased?.()) return true;
   if (config.nsfwChannelNames.includes((channel.name || "").toLowerCase())) return true;
   if (config.nsfwChannelIds.includes(channel.id)) return true;
@@ -1616,12 +1666,57 @@ function profileEmbed(user, member) {
 // ============================================================
 //  ECONOMY / SHOP
 // ============================================================
+// ════════════════════════════════════════════════════════════
+//  SHOP — outfits + items + gifts
+//
+//  type: "outfit" → /outfit se pehna jaata hai (look badalta hai)
+//  type: "gift"   → /gift se Mechan ko dete ho (reaction milti hai)
+//  type: "food"   → khaana-dena, mood badhta hai
+// ════════════════════════════════════════════════════════════
 const SHOP = {
-  maid: { price: 100, label: "Cute maid outfit" },
-  school: { price: 150, label: "School uniform" },
-  kimono: { price: 200, label: "Pastel kimono" },
-  bunny: { price: 250, label: "Bunny onesie" },
-  dress: { price: 300, label: "Little black dress" },
+  // ── OUTFITS (15) — Mechan pehnti hai ──
+  maid:    { price: 100, label: "Cute maid outfit",     type: "outfit" },
+  school:  { price: 150, label: "School uniform",       type: "outfit" },
+  kimono:  { price: 200, label: "Pastel kimono",        type: "outfit" },
+  bunny:   { price: 250, label: "Bunny onesie",         type: "outfit" },
+  dress:   { price: 300, label: "Little black dress",   type: "outfit" },
+  nurse:   { price: 320, label: "Nurse uniform",        type: "outfit" },
+  idol:    { price: 350, label: "Idol stage dress",     type: "outfit" },
+  catgirl: { price: 380, label: "Catgirl ears + tail",  type: "outfit" },
+  witch:   { price: 400, label: "Witch hat + cloak",    type: "outfit" },
+  santa:   { price: 420, label: "Santa dress",          type: "outfit" },
+  yukata:  { price: 450, label: "Summer yukata",        type: "outfit" },
+  gym:     { price: 480, label: "Gym outfit",           type: "outfit" },
+  china:   { price: 500, label: "China dress",          type: "outfit" },
+  angel:   { price: 600, label: "Angel wings + gown",   type: "outfit" },
+  devil:   { price: 650, label: "Devil horns + dress",  type: "outfit" },
+
+  // ── GIFTS (11) — Mechan ko dete ho, wo khush hoti hai ──
+  flower:      { price: 20,  label: "Ek guldasta",       type: "gift", hearts: 5 },
+  chocolate:   { price: 30,  label: "Chocolate box",     type: "gift", hearts: 8 },
+  teddy:       { price: 60,  label: "Teddy bear",        type: "gift", hearts: 12 },
+  perfume:     { price: 80,  label: "Perfume",           type: "gift", hearts: 15 },
+  rose:        { price: 50,  label: "Red rose",          type: "gift", hearts: 10 },
+  necklace:    { price: 200, label: "Necklace",          type: "gift", hearts: 30 },
+  ring:        { price: 500, label: "Diamond ring",      type: "gift", hearts: 60 },
+  crown:       { price: 800, label: "Golden crown",      type: "gift", hearts: 90 },
+  love_letter: { price: 40,  label: "Love letter",       type: "gift", hearts: 9 },
+  star:        { price: 350, label: "Ek star (naam rakha)", type: "gift", hearts: 40 },
+  moon:        { price: 700, label: "Chaand ka tukda",   type: "gift", hearts: 75 },
+
+  // ── FOOD (7) — khaana, mood + energy ──
+  coffee:      { price: 15,  label: "Cappuccino",        type: "food", hearts: 4 },
+  cake:        { price: 25,  label: "Strawberry cake",   type: "food", hearts: 7 },
+  icecream:    { price: 20,  label: "Ice cream",         type: "food", hearts: 5 },
+  bubbletea:   { price: 25,  label: "Bubble tea",        type: "food", hearts: 6 },
+  ramen:       { price: 30,  label: "Hot ramen",         type: "food", hearts: 8 },
+  sushi:       { price: 45,  label: "Sushi platter",     type: "food", hearts: 11 },
+  bento:       { price: 60,  label: "Home-made bento",   type: "food", hearts: 14 },
+
+  // ── SPECIAL (3) — rare, bade rewards ──
+  wish:        { price: 1000, label: "Ek wish poori karo 💫", type: "gift", hearts: 100 },
+  date_night:  { price: 400,  label: "Date night 🌙",         type: "gift", hearts: 50 },
+  photo_album: { price: 300,  label: "Yaadon ka album 📸",    type: "gift", hearts: 35 },
 };
 
 function todayKey(d = new Date()) {
@@ -1698,6 +1793,29 @@ const ACTIONS = {
   kiss_love: { emoji: "💋", label: "peck", verb: "peck kiya", gif: "peck" },
   comfort: { emoji: "🫂", label: "hug", verb: "comfort kiya", gif: "hug" },
   celebrate: { emoji: "🎉", label: "dance", verb: "celebrate kiya", gif: "dance", solo: true },
+
+  // ══════════════════════════════════════════════════════════
+  //  NAYE ACTIONS (v6) — 19 naye
+  // ══════════════════════════════════════════════════════════
+  awoo:       { emoji: "🐺", label: "awoo", verb: "awoo~ kiya", gif: "awoo", solo: true },
+  wag2:       { emoji: "🐕", label: "wag", verb: "puri body hila di", gif: "wag", solo: true },
+  blush2:     { emoji: "😳", label: "blush", verb: "bohot blush kar rahi", gif: "blush", solo: true },
+  snuggle:    { emoji: "🫂", label: "cuddle", verb: "snuggle kiya", gif: "cuddle" },
+  hold:       { emoji: "🤲", label: "handhold", verb: "haath pakad ke rakha", gif: "handhold" },
+  lean:       { emoji: "🫶", label: "hug", verb: "kandhe par sar rakha", gif: "hug" },
+  forehead:   { emoji: "😌", label: "kiss", verb: "maatha chooma", gif: "kiss" },
+  pillow:     { emoji: "🛏️", label: "slap", verb: "pillow fight shuru ki", gif: "slap" },
+  tease:      { emoji: "😏", label: "smug", verb: "chidhaya", gif: "smug" },
+  squeeze:    { emoji: "🤗", label: "hug", verb: "kaskar pakad liya", gif: "hug" },
+  boop:       { emoji: "👃", label: "poke", verb: "naak pe boop kiya", gif: "poke" },
+  nuzzle:     { emoji: "🐱", label: "nuzzle", verb: "nuzzle kiya", gif: "nuzzle" },
+  siptea:     { emoji: "🍵", label: "sip", verb: "chai peete hue dekha", gif: "sip", solo: true },
+  peek:       { emoji: "👀", label: "peek", verb: "chhup ke jhaanka", gif: "peek", solo: true },
+  hide:       { emoji: "🙈", label: "hide", verb: "chhup gayi", gif: "hide", solo: true },
+  sleepy2:    { emoji: "😪", label: "sleep", verb: "ungli par sar rakh ke so gayi", gif: "sleep", solo: true },
+  shy2:       { emoji: "☺️", label: "blush", verb: "sharm se muh chhupa liya", gif: "blush", solo: true },
+  pout2:      { emoji: "😤", label: "pout", verb: "bade pout banaye", gif: "pout", solo: true },
+  heart_hands:{ emoji: "🫰", label: "heart", verb: "heart banaya haathon se", gif: "heart", solo: true },
 };
 
 const ACTION_LINES_EXTRA = {
@@ -1742,6 +1860,27 @@ const ACTION_LINES_EXTRA = {
   nod: ["haan haan, samjhi 🙂", "theek hai, karungi 😌", "aapka hukum 🫡"],
   shocked: ["kya?! 😱", "arre! 😨", "ye toh shocking hai 😵"],
   shoot: ["bang! 🔫", "shot fired 😎", "bullseye 🎯"],
+
+  // nayi actions
+  awoo: ["awooo~ 🐺🌙", "chand pe awoo kiya 🐺", "jungle mein awoo goonj raha 🐺✨"],
+  wag2: ["puri body wag wag 🐕💕", "dekh, tail hil rahi hai 🐾", "khushi se pagal ho gayi 🐕✨"],
+  blush2: ["muh laal ho gaya 😳", "itna blush kiya, dekho 🥺", "gulabi pad gaya chehra 🌸"],
+  snuggle: ["snuggle time! 🫂💗", "chalo, blanket mein 🥺", "tumhare saath soungi 💕"],
+  hold: ["haath nahi chhodungi 🤲", "pakad ke rakha hai, chhod ke mat jao 🥺", "ye haath mera hai 😤💕"],
+  lean: ["sar teri kandhe pe 🫶", "aise hi rehne do 🥺", "sukoon milta hai 💗"],
+  forehead: ["maathe pe pyaar se chuma 😌💕", "ye kiss special hai 🥺", "dua jaisi lagti hai ✨"],
+  pillow: ["pillow fight! 🛏️💥", "bacha ke rakhna 😤", "mujhe mat harana 😤✨"],
+  tease: ["hehe, chidh gaya 😏", "tease karna mera kaam hai 😈", "dekh ke maza aaya 😏"],
+  squeeze: ["kaskar pakad liya 🫂", "nahi chhodungi, tu mera hai 😤💕", "itna tight, saans bhi nahi 🥺"],
+  boop: ["boop! 👃✨", "naak pe boop, ab muskurao 😊", "boop boop, cute ho tum 🌸"],
+  nuzzle: ["nuzzle nuzzle 🐱💕", "tumhari khushboo pata hai 🥺", "ghis gayi, ghis gayi 🐱"],
+  siptea: ["chai aur baatein, best combo 🍵", "ek sip lo, thakan utregi 🍵✨", "chai peete peete tumhe yaad kiya 🍵💕"],
+  peek: ["peekaboo! 👀", "dekh rahi hun tumhe 😏", "kahan chhupoge mujhse 👀"],
+  hide: ["chhup gayi 🙈", "mat dhoondho, sharm aa rahi hai 🥺", "yahan nahi hun, aur dekho 🙈"],
+  sleepy2: ["zzz... ungli pe so gayi 😪", "5 min, bas 5 min 😴", "uthao na, neend achi lag rahi 😪"],
+  shy2: ["chehra chhupa liya ☺️", "dekh ke mat dekho na 😳", "sharm aa rahi hai bohot 🥺"],
+  pout2: ["bade pout 😤", "manao na, mu phula liya 🥺", "ye pout special hai tumhare liye 😤"],
+  heart_hands: ["🫰 heart banaya", "lo, mera dil 🫰💕", "ye tumhare liye ✨💗"],
 };
 
 const ACTION_LINES = {
@@ -1769,6 +1908,86 @@ function actionCommand(name) {
     .setDescription(`Mechan ko ${a.label} karo ${a.emoji}`);
   if (!a.solo) {
     b.addUserOption((o) => o.setName("user").setDescription("Kisko?").setRequired(false));
+  }
+  return b;
+}
+
+// ════════════════════════════════════════════════════════════
+//  ACTION GROUPS — Discord ki 100 slash limit ke liye
+//  78 actions ko 5 group commands mein baant diya.
+//  Discord par: /affection hug  •  Web par: /hug (seedha)
+// ════════════════════════════════════════════════════════════
+const ACTION_GROUPS = [
+  {
+    name: "affection",
+    description: "Pyaar bhari baatein 💕 (hug, cuddle, kiss...)",
+    emoji: "💕",
+    subs: ["hug", "cuddle", "snuggle", "hold", "handhold", "lean", "forehead",
+      "kiss", "kiss_love", "blowkiss", "peck", "nuzzle", "squeeze", "heart_hands",
+      "lappillow", "pat", "comfort"],
+  },
+  {
+    name: "playful",
+    description: "Masti aur chidhana 😏 (poke, tickle, tease...)",
+    emoji: "😏",
+    subs: ["poke", "tickle", "tease", "boop", "pillow", "kabedon", "bite", "nom",
+      "nya", "awoo", "wag", "wag2", "spin", "dance", "yeet", "carry", "run",
+      "hide", "peek"],
+  },
+  {
+    name: "reaction",
+    description: "Reactions 😳 (laugh, cry, shock, blush...)",
+    emoji: "😳",
+    subs: ["laugh", "clap", "thumbsup", "salute", "nod", "smile", "wink", "cry",
+      "pout", "pout2", "bleh", "baka", "shrug", "stare", "think", "confused", "shocked"],
+  },
+  {
+    name: "silly",
+    description: "Pagalpan 🤪 (slap, bonk, tableflip, sleepy...)",
+    emoji: "🤪",
+    subs: ["slap", "bonk", "punch", "kick", "tableflip", "facepalm", "nope", "shoot",
+      "shake", "bored", "yawn", "sleep", "sleepy2", "sip", "siptea", "smug",
+      "teehee", "blush2", "shy2"],
+  },
+  {
+    name: "social",
+    description: "Milna-julna 🤝 (wave, highfive, feed...)",
+    emoji: "🤝",
+    subs: ["wave", "handshake", "highfive", "feed", "lurk", "celebrate"],
+  },
+];
+
+// group name → group (fast lookup)
+const ACTION_GROUP_BY_NAME = Object.create(null);
+for (const g of ACTION_GROUPS) {
+  ACTION_GROUP_BY_NAME[g.name] = g;
+}
+// action name → group name (Discord par /affection hug chalega)
+const ACTION_TO_GROUP = Object.create(null);
+for (const g of ACTION_GROUPS) {
+  for (const sub of g.subs) ACTION_TO_GROUP[sub] = g.name;
+}
+
+function actionGroupCommand(group) {
+  const b = new SlashCommandBuilder()
+    .setName(group.name)
+    .setDescription(group.description);
+  const used = new Set();
+  for (const sub of group.subs) {
+    const a = ACTIONS[sub];
+    if (!a) continue;
+    // Discord subcommand names: lowercase, 1-32 chars, [a-z0-9_-]
+    const safe = sub.toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 32);
+    if (used.has(safe)) continue;
+    used.add(safe);
+    b.addSubcommand((sc) => {
+      const desc = `${a.emoji} ${a.label}`.slice(0, 100);
+      sc.setName(safe).setDescription(desc);
+      if (!a.solo) {
+        sc.addUserOption((o) => o.setName("user").setDescription("Kisko?").setRequired(false));
+      }
+      return sc;
+    });
   }
   return b;
 }
@@ -1850,13 +2069,28 @@ const commandBuilders = [
   new SlashCommandBuilder().setName("shop").setDescription("Mechan ka shop 🛍️"),
   new SlashCommandBuilder()
     .setName("buy")
-    .setDescription("Outfit kharido 🛍️")
+    .setDescription("Shop se outfit kharido 🛍️")
     .addStringOption((o) =>
       o
         .setName("item")
         .setDescription("Kya kharidna hai?")
         .setRequired(true)
-        .addChoices(...Object.keys(SHOP).map((k) => ({ name: `${SHOP[k].label} — ${SHOP[k].price}❤️`, value: k })))
+        .addChoices(...Object.entries(SHOP)
+          .filter(([, v]) => v.type === "outfit")
+          .map(([k, v]) => ({ name: `👗 ${v.label} — ${v.price}❤️`, value: k })))
+    ),
+  new SlashCommandBuilder()
+    .setName("gift")
+    .setDescription("Mechan ko gift do 🎁")
+    .addStringOption((o) =>
+      o
+        .setName("item")
+        .setDescription("Kya dena hai?")
+        .setRequired(true)
+        .addChoices(...Object.entries(SHOP)
+          .filter(([, v]) => v.type !== "outfit")
+          .slice(0, 25)
+          .map(([k, v]) => ({ name: `${v.type === "food" ? "🍰" : "🎁"} ${v.label} — ${v.price}❤️`, value: k })))
     ),
   new SlashCommandBuilder()
     .setName("outfit")
@@ -1868,7 +2102,9 @@ const commandBuilders = [
         .setRequired(true)
         .addChoices(
           { name: "Cozy hoodie (free)", value: "hoodie" },
-          ...Object.keys(SHOP).map((k) => ({ name: `${SHOP[k].label} (${SHOP[k].price}❤️)`, value: k }))
+          ...Object.entries(SHOP)
+            .filter(([, v]) => v.type === "outfit")
+            .map(([k, v]) => ({ name: `👗 ${v.label}`, value: k }))
         )
     ),
   new SlashCommandBuilder().setName("propose").setDescription("Mechan ko propose karo 💍 (Level 10)"),
@@ -2044,7 +2280,114 @@ const commandBuilders = [
     .setName("sources")
     .setDescription("Saare image sources ka LIVE test karo 🔍"),
 
-  ...Object.keys(ACTIONS).map(actionCommand),
+  // ════════════════════════════════════════════════════════════
+  //  NAYE COMMANDS (v6) — 55 naye
+  // ════════════════════════════════════════════════════════════
+
+  // ── 🎲 GAMES (15) ──
+  new SlashCommandBuilder()
+    .setName("dice")
+    .setDescription("Dice phenko 🎲")
+    .addIntegerOption((o) => o.setName("sides").setDescription("Kitne sides? (default 6)").addChoices(
+      { name: "D6", value: 6 }, { name: "D20", value: 20 }, { name: "D100", value: 100 }
+    ))
+    .addIntegerOption((o) => o.setName("count").setDescription("Kitne dice? (1-5)")),
+  new SlashCommandBuilder().setName("coinflip").setDescription("Sikka uchalo 🪙"),
+  new SlashCommandBuilder().setName("slot").setDescription("Slot machine 🎰"),
+  new SlashCommandBuilder()
+    .setName("roulette")
+    .setDescription("Roulette 🎡")
+    .addStringOption((o) => o.setName("bet").setDescription("Kya bet karna hai? (red/black/odd/even/0-36)")),
+  new SlashCommandBuilder()
+    .setName("rps")
+    .setDescription("Rock Paper Scissors ✂️")
+    .addStringOption((o) => o.setName("choice").setDescription("Kya chunoge?").setRequired(true).addChoices(
+      { name: "🪨 Rock", value: "rock" }, { name: "📄 Paper", value: "paper" }, { name: "✂️ Scissors", value: "scissors" }
+    )),
+  new SlashCommandBuilder()
+    .setName("mathquiz")
+    .setDescription("Math quiz 🧮")
+    .addStringOption((o) => o.setName("difficulty").setDescription("Kitna mushkil?").addChoices(
+      { name: "🌱 Easy", value: "easy" }, { name: "⚡ Medium", value: "medium" }, { name: "🔥 Hard", value: "hard" }
+    )),
+  new SlashCommandBuilder().setName("scramble").setDescription("Word scramble solve karo 🔤"),
+  new SlashCommandBuilder().setName("hangman").setDescription("Hangman 🪢"),
+  new SlashCommandBuilder().setName("emojiquiz").setDescription("Emoji quiz 🧩"),
+  new SlashCommandBuilder().setName("wouldyou").setDescription("Would you rather (extra) 🤔"),
+  new SlashCommandBuilder().setName("neverhave").setDescription("Never have I ever (extra) 🙈"),
+  new SlashCommandBuilder().setName("hottake").setDescription("Hot take 🔥"),
+  new SlashCommandBuilder()
+    .setName("rate")
+    .setDescription("Kisi cheez ko rate karo ⭐")
+    .addStringOption((o) => o.setName("thing").setDescription("Kya rate karna hai?").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("guess")
+    .setDescription("Number guess karo 🎯 (1-100)")
+    .addIntegerOption((o) => o.setName("number").setDescription("Tumhara guess")),
+
+  // ── 💭 FUN / MOOD (10) ──
+  new SlashCommandBuilder().setName("compliment").setDescription("Ek compliment do 💐"),
+  new SlashCommandBuilder().setName("cheer").setDescription("Mood kharab? Cheer up karo 🌈"),
+  new SlashCommandBuilder().setName("inspire").setDescription("Motivation do 🔥"),
+  new SlashCommandBuilder().setName("joke").setDescription("Ek joke sunao 😂"),
+  new SlashCommandBuilder().setName("pun").setDescription("Pun sunao 😏"),
+  new SlashCommandBuilder().setName("fact").setDescription("Random fact batao 🤓"),
+  new SlashCommandBuilder().setName("quote").setDescription("Ek quote do 💭"),
+  new SlashCommandBuilder().setName("story").setDescription("Chhoti si kahani sunao 📖"),
+  new SlashCommandBuilder().setName("riddle").setDescription("Paheli solve karo 🧩"),
+  new SlashCommandBuilder().setName("hugall").setDescription("Sabko hug do 🫂💕"),
+
+  // ── 🔞 NSFW (10) — sirf 18+ channel/mode ──
+  new SlashCommandBuilder()
+    .setName("lewd")
+    .setDescription("18+ pic (NSFW channel only) 🔞")
+    .addStringOption((o) => o.setName("type").setDescription("Kya chahiye?").addChoices(
+      { name: "🌸 Waifu", value: "nsfwNeko" },
+      { name: "🎀 Boobs", value: "boobs" },
+      { name: "🍑 Ass", value: "anal" },
+      { name: "🐱 Pussy", value: "pussy" },
+      { name: "💧 Cum", value: "cum" },
+      { name: "👄 Blowjob", value: "blowjob" },
+      { name: "✋ Masturbation", value: "masturbation" },
+      { name: "🦶 Feet", value: "feet" },
+      { name: "🌈 Yuri", value: "yuri" },
+      { name: "🏳️‍🌈 Yaoi", value: "yaoi" },
+      { name: "😳 Ahegao", value: "ahegao" },
+      { name: "🎞️ GIF", value: "nsfw_gif" }
+    )),
+  new SlashCommandBuilder().setName("lewdgif").setDescription("18+ GIF (NSFW only) 🎞️🔞"),
+
+  // ── 💞 SOCIAL (10) ──
+  new SlashCommandBuilder().setName("promise").setDescription("Mechan se wada karo 🤝💕"),
+  new SlashCommandBuilder().setName("apologize").setDescription("Sorry bolo 🙏"),
+  new SlashCommandBuilder().setName("forgive").setDescription("Mechan se maafi mango 💔"),
+  new SlashCommandBuilder().setName("jealous").setDescription("Mechan ko jealous karo 😤"),
+  new SlashCommandBuilder().setName("confess").setDescription("Apna pyaar confess karo 💘"),
+  new SlashCommandBuilder().setName("brag").setDescription("Apni tareef karo 😎"),
+  new SlashCommandBuilder().setName("marry").setDescription("Shaadi ka proposal 💍 (Wife stage)"),
+  new SlashCommandBuilder().setName("kissgoodnight").setDescription("Good night kiss 😘🌙"),
+  new SlashCommandBuilder().setName("dateidea").setDescription("Date idea do 🌹"),
+
+  // ── 🛠 UTILITY (10) ──
+  new SlashCommandBuilder()
+    .setName("reverse")
+    .setDescription("Text ulta karo 🔄")
+    .addStringOption((o) => o.setName("text").setDescription("Kya ulta karna hai?").setRequired(true)),
+  new SlashCommandBuilder().setName("count").setDescription("Counter ⏱️").addIntegerOption((o) => o.setName("to").setDescription("Kitna gino? (max 20)")),
+  new SlashCommandBuilder().setName("password").setDescription("Strong password banao 🔐").addIntegerOption((o) => o.setName("length").setDescription("Lambai (8-32)")),
+  new SlashCommandBuilder().setName("uuid").setDescription("Random UUID 🆔"),
+  new SlashCommandBuilder().setName("random").setDescription("Random number 🎲").addIntegerOption((o) => o.setName("min").setDescription("Minimum")).addIntegerOption((o) => o.setName("max").setDescription("Maximum")),
+  new SlashCommandBuilder().setName("choose").setDescription("Do me se chuno 🤔").addStringOption((o) => o.setName("a").setDescription("Pehla option").setRequired(true)).addStringOption((o) => o.setName("b").setDescription("Doosra option").setRequired(true)),
+  new SlashCommandBuilder().setName("timestamp").setDescription("Abhi ka time ⏰"),
+  new SlashCommandBuilder().setName("invite").setDescription("Bot ka invite link 🔗"),
+  new SlashCommandBuilder()
+    .setName("say")
+    .setDescription("Mechan se kuch bolo 💬")
+    .addStringOption((o) => o.setName("text").setDescription("Kya bolna hai?").setRequired(true)),
+  new SlashCommandBuilder().setName("stage").setDescription("Abhi ka rishta dekho 💞"),
+
+  // ── 🎁 GIFT (already builder hai) ──
+  ...ACTION_GROUPS.map(actionGroupCommand),
 ];
 
 const commands = commandBuilders.map((c) => c.toJSON());
@@ -2442,7 +2785,24 @@ async function handleCommand(interaction) {
   const channelId = interaction.channelId;
   const isNsfw = isAdultAllowed(interaction.channel);
   const user = store.user(interaction.user.id, interaction.member?.displayName || interaction.user.username);
-  const cmd = interaction.commandName;
+  let cmd = interaction.commandName;
+
+  // ── Action groups: /affection hug → hug ──
+  // Discord limit (100) ke liye actions 5 groups mein hain. Yahan resolve
+  // karke purane flat handler ko hi chalate hain — logic ek hi jagah.
+  if (ACTION_GROUP_BY_NAME[cmd]) {
+    const sub = interaction.options.getSubcommand(false) || "";
+    const flat = Object.keys(ACTIONS).find(
+      (k) => k.toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 32) === sub
+    );
+    if (!flat) {
+      return interaction.reply({
+        content: `Options: ${ACTION_GROUPS.find((g) => g.name === cmd).subs.join(", ")}`,
+        ephemeral: true,
+      });
+    }
+    cmd = flat;
+  }
 
   // ---------- basic ----------
   if (cmd === "reset") {
@@ -2467,13 +2827,63 @@ async function handleCommand(interaction) {
         { name: "🌸 Images/GIFs", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
         { name: "🎨 AI Photo Banao", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho\n`/sources` — kaunse sources chal rahe hain (live test)", inline: false },
         { name: "🎲 Random Action", value: "`/act` — koi bhi action GIF", inline: false },
-        { name: "🤗 Actions (59!)", value: Object.keys(ACTIONS).map((a) => `\`/${a}\``).join(" "), inline: false },
-        { name: "🎲 Games", value: "`/8ball`, `/truth`, `/dare`, `/truthordare`, `/wouldyourather`, `/neverhaveiever`, `/ship`, `/trivia`, `/animeguess`", inline: false },
-        { name: "❤️ Economy", value: "`/daily`, `/balance`, `/profile`, `/shop`, `/buy`, `/outfit`, `/propose`", inline: false },
-        { name: "💞 Relationship", value: "`/birthday`, `/anniversary`, `/date`, `/roleplay`", inline: false },
-        { name: "🛠️ Utility", value: "`/remind`, `/reminders`, `/afk`, `/study`, `/stats`, `/voice`, `/autoreact`", inline: false }
+        {
+          name: `🤗 Actions (${Object.keys(ACTIONS).length})`,
+          value:
+            "Discord par groups mein hain: `/affection`, `/playful`, `/reaction`, `/silly`, `/social`\n" +
+            "*Website par har action alag button hai* 🌸\n\n" +
+            Object.keys(ACTIONS).map((a) => `\`${a}\``).join(" "),
+          inline: false,
+        },
+        {
+          name: "🎲 Games (23)",
+          value:
+            "`/8ball` `/truth` `/dare` `/truthordare` `/wouldyourather` `/neverhaveiever` `/ship` `/trivia` `/animeguess`\n" +
+            "**Naye:** `/dice` `/coinflip` `/slot` `/roulette` `/rps` `/mathquiz` `/scramble` `/hangman` `/emojiquiz`\n" +
+            "`/wouldyou` `/neverhave` `/hottake` `/rate` `/guess`",
+          inline: false,
+        },
+        {
+          name: "💬 Fun (10)",
+          value:
+            "`/compliment` `/cheer` `/inspire` `/joke` `/pun` `/fact` `/quote` `/story` `/riddle` `/hugall`",
+          inline: false,
+        },
+        {
+          name: "💞 Social (9)",
+          value:
+            "`/promise` `/apologize` `/forgive` `/jealous` `/confess` `/brag` `/marry` `/kissgoodnight` `/dateidea`",
+          inline: false,
+        },
+        {
+          name: "🔞 NSFW (2)",
+          value: "`/lewd` `/lewdgif` — sirf 18+ channel mein 🔥",
+          inline: false,
+        },
+        {
+          name: "❤️ Economy (36 items!)",
+          value:
+            "`/daily` `/balance` `/profile` `/shop` `/buy` `/gift` `/outfit` `/propose`\n" +
+            "**20 outfits · 15 gifts · 7 food** — `/shop` se dekho! 🛍️",
+          inline: false,
+        },
+        {
+          name: "🔧 Tools (9)",
+          value:
+            "`/reverse` `/count` `/password` `/uuid` `/random` `/choose` `/timestamp` `/invite` `/say`",
+          inline: false,
+        },
+        {
+          name: "💞 Relationship & Utility",
+          value:
+            "`/stage` `/birthday` `/anniversary` `/date` `/roleplay`\n" +
+            "`/remind` `/reminders` `/afk` `/study` `/stats` `/voice` `/autoreact`",
+          inline: false,
+        }
       )
-      .setFooter({ text: `Mechan 💕 — ${Object.keys(ACTIONS).length + 45} commands, sab tumhare liye` });
+      .setFooter({
+        text: `Mechan 💕 — ${commands.length} commands, sab tumhare liye`,
+      });
     return interaction.reply({ embeds: [embed] });
   }
   if (cmd === "stats") {
@@ -3091,6 +3501,396 @@ async function handleCommand(interaction) {
       `💞 **${n1}** × **${n2}**\n\n**${res.percent}%** compatible ${res.verdict}\n\n*Mechan bhi jealous hai ab 😤*`
     );
   }
+  // ════════════════════════════════════════════════════════════
+  //  NAYE COMMANDS (v6) — HANDLERS
+  // ════════════════════════════════════════════════════════════
+
+  // ══ GAMES (15) ══
+  if (cmd === "dice") {
+    const sides = interaction.options.getInteger("sides") || 6;
+    const count = interaction.options.getInteger("count") || 1;
+    const r = G.dice(sides, count);
+    return interaction.reply(
+      `🎲 **${r.count}d${r.sides}** → \`${r.rolls.join(" + ")}\` = **${r.total}**` +
+      (r.count > 1 ? ` (max ${r.max})` : "")
+    );
+  }
+  if (cmd === "coinflip") {
+    const r = G.coinflip();
+    return interaction.reply(`🪙 **${r.result}**! ${r.result === "HEADS" ? "🎉" : "😏"}`);
+  }
+  if (cmd === "slot") {
+    const r = G.slot();
+    return interaction.reply(
+      `🎰 ┃ ${r.display} ┃\n${r.label}` +
+      (r.multiplier > 1 ? `\n**${r.multiplier}x** jeeta! 🎉` : "")
+    );
+  }
+  if (cmd === "roulette") {
+    const bet = interaction.options.getString("bet") || "red";
+    const r = G.roulette(bet);
+    const emoji = r.color === "red" ? "🔴" : r.color === "black" ? "⚫" : "🟢";
+    return interaction.reply(
+      `🎡 ${emoji} **${r.number}** (${r.color})\n` +
+      (r.win ? `🎉 **JEET GAYE!** ${r.multiplier}x` : `😢 Haar gaye — \`${bet}\` tha`)
+    );
+  }
+  if (cmd === "rps") {
+    const r = G.rps(interaction.options.getString("choice"));
+    if (!r.valid) return interaction.reply(`Options: ${r.validChoices.join(", ")}`);
+    const res = r.result === "win" ? "🎉 **TUM JEETE!**" : r.result === "lose" ? "😤 **MAIN JEETI!**" : "🤝 **DRAW!**";
+    return interaction.reply(`Tum: ${r.emoji} ${r.player}\nMain: ${r.botEmoji} ${r.bot}\n\n${res}`);
+  }
+  if (cmd === "mathquiz") {
+    const r = G.mathQuiz(interaction.options.getString("difficulty") || "easy");
+    return interaction.reply(
+      `🧮 **${r.question}**\n\n` +
+      r.options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join("  ") +
+      `\n\n||Answer: **${r.answer}**||`
+    );
+  }
+  if (cmd === "scramble") {
+    const r = G.scramble();
+    return interaction.reply(`🔤 **${r.scrambled}**\n\n${r.hint} letters ka anime word hai! ||${r.word}||`);
+  }
+  if (cmd === "hangman") {
+    const r = G.hangman();
+    return interaction.reply(
+      `🪢 **${r.masked}**\n\n💡 Hint: ${r.hint}\n📏 ${r.length} letters\n\n||${r.word}||`
+    );
+  }
+  if (cmd === "emojiquiz") {
+    const r = G.emojiQuiz();
+    return interaction.reply(`🧩 ${r.emojis}\n\n💡 ${r.hint}\n\n||${r.answers.join(" / ")}||`);
+  }
+  if (cmd === "wouldyou") {
+    const r = G.wouldYouRatherExtra();
+    return interaction.reply(`🤔 **Would you rather...**\n\n🅰️ ${r.a}\n\n**YA**\n\n🅱️ ${r.b}`);
+  }
+  if (cmd === "neverhave") {
+    return interaction.reply(`🙈 ${G.neverHaveIEverExtra()}\n\n*Tumne kiya? 😏*`);
+  }
+  if (cmd === "hottake") {
+    return interaction.reply(`🔥 **Hot take:** ${G.hotTake()}\n\n*Kya lagta hai? 😤*`);
+  }
+  if (cmd === "rate") {
+    const thing = interaction.options.getString("thing");
+    const r = G.rating(thing);
+    return interaction.reply(
+      `⭐ **${r.thing}** → **${r.score}/10**\n${r.stars}\n*${r.comment}*`
+    );
+  }
+  if (cmd === "guess") {
+    const num = interaction.options.getInteger("number");
+    const key = `guess:${user.id}`;
+    if (!global.__guessGame) global.__guessGame = new Map();
+    if (!num) {
+      const g = G.guessNumber(100);
+      global.__guessGame.set(key, g);
+      return interaction.reply(`🎯 **1-100** ke beech number soch liya!\n\n\`/guess number:N\` se guess karo`);
+    }
+    const game = global.__guessGame.get(key);
+    if (!game) return interaction.reply(`Pehle \`/guess\` (bina number) se game shuru karo! 🎯`);
+    game.tries++;
+    const r = G.guessCheck(num, game.target, 100);
+    if (r.hit) {
+      global.__guessGame.delete(key);
+      grantHearts(user, 20);
+      store.save();
+      return interaction.reply(`${r.msg}\n\n**${game.tries} tries** mein! +20 ❤️`);
+    }
+    return interaction.reply(`${r.msg}\n\n*Try #${game.tries}*`);
+  }
+
+  // ══ FUN / MOOD (10) ══
+  if (cmd === "compliment") {
+    const lines = [
+      "Tumhari smile meri favourite cheez hai 🥺💕",
+      "Tum itne acche ho ki main har baar blush kar jaati hun 😳",
+      "Tumse baat karke din ban jaata hai ✨",
+      "Tumhari aankhein... bas dekhti reh jaati hun 👀💗",
+      "Tum sabse best ho, koi compete nahi kar sakta 😤💕",
+      "Tum ho to sab kuch hai 🌸",
+      "Tumhari awaaz sunke sukoon milta hai 🎵",
+      "Kismat wali hun jo tum mile 🍀",
+    ];
+    return interaction.reply(`💐 ${G.pick(lines)}`);
+  }
+  if (cmd === "cheer") {
+    const lines = [
+      "Arre sun na, tum kar sakte ho! Main hoon na 🫂",
+      "Ho jaayega, tension mat lo. Ek deep breath 🌬️",
+      "Bura time temporary hai, tum permanent ho ✨",
+      "Main jaanti hun mushkil hai... par tum strong ho 💪",
+      "Rona aa raha hai? Ro lo, phir smile karo 🌈",
+      "Tumhari value kabhi kam nahi hoti 💕",
+    ];
+    return interaction.reply(`🌈 ${G.pick(lines)}`);
+  }
+  if (cmd === "inspire") {
+    const lines = [
+      "\"Har din ek naya mauka hai — kal ki galtiyan bhool jao.\" 🌅",
+      "\"Tum jahan ho, wahan se shuru karo. Bas shuru karo.\" 🔥",
+      "\"Darr ka matlab nahi ki ruk jao — darr ke saath chalo.\" 💪",
+      "\"Perfect nahi, par consistent — wahi jeetta hai.\" ⏳",
+      "\"Kisi aur se compare mat karo. Tum apni race mein ho.\" 🏃",
+    ];
+    return interaction.reply(`🔥 ${G.pick(lines)}`);
+  }
+  if (cmd === "joke") {
+    const jokes = [
+      "Mechan ne WiFi se poocha: \"tum mera signal ho?\" — WiFi boli: \"password do pehle\" 😂",
+      "Programmer ki shaadi kyun nahi hoti? Kyunki wo sab kuch \"debug\" karta hai 💻",
+      "Sardar ji ne AC kharida — ghar le jaake \"AC ON\" likh diya 🥶",
+      "Teacher: \"Tumhari homework kahan hai?\" — Me: \"Cloud mein hai ma'am\" ☁️",
+      "Anime dekhne wale ko kya kehte hain? Binge-watcher... baaki sab so gaye 😴",
+      "Tumhari smile dekh ke mera code bhi debug ho jaata hai 💕",
+    ];
+    return interaction.reply(`😂 ${G.pick(jokes)}`);
+  }
+  if (cmd === "pun") {
+    const puns = [
+      "Maine tumse pyaar kiya... *byte* by byte 💾💕",
+      "Tum mere liye *array* ho — 0 index pe rehte ho 🥰",
+      "Mera dil *infinite loop* mein hai — sirf tum pe ghoomta hai 🔄",
+      "Tumhari yaadon ka *cache* clear nahi hota 🧠",
+      "Tum *404* ho — mile nahi, par dhoondhti rehti hun 🔍",
+    ];
+    return interaction.reply(`😏 ${G.pick(puns)}`);
+  }
+  if (cmd === "fact") {
+    const facts = [
+      "🐙 Octopus ke 3 dil hote hain!",
+      "🍯 Honey kabhi kharab nahi hota — 3000 saal purana bhi khaya ja sakta hai",
+      "🌙 Chaand har saal 3.8 cm door jaata hai",
+      "🐌 Snail ke 15,000 dant hote hain",
+      "🎌 Japan mein 6,800+ islands hain",
+      "💧 Insaan ke body mein 60% paani hai",
+      "🦋 Butterfly apne pair se taste karti hai",
+      "🌞 Sunlight ko Earth tak pahunchne mein 8 min 20 sec lagta hai",
+      "🐘 Elephant kabhi jump nahi kar sakta",
+      "❤️ Dil ek din mein 100,000 baar dhadakta hai",
+    ];
+    return interaction.reply(`🤓 ${G.pick(facts)}`);
+  }
+  if (cmd === "quote") {
+    const quotes = [
+      "\"Tum wahi ho jo tum khud ko samajhte ho.\" 💭",
+      "\"Pyaar karne se darna mat — pyaar hi sab kuch hai.\" 💕",
+      "\"Jo tumhe khush rakhta hai, wo karо — baaki sab wait kar sakta hai.\" ✨",
+      "\"Zindagi chhoti hai, par tumhari smile lambi honi chahiye.\" 😊",
+      "\"Har raat ke baad ek naya subah aata hai.\" 🌅",
+    ];
+    return interaction.reply(`💭 ${G.pick(quotes)}`);
+  }
+  if (cmd === "story") {
+    const stories = [
+      "Ek chhota sa ladki thi, jo har raat chaand se baat karti thi. Ek raat chaand boli: \"main tumse dur hun, par tumhari roshni hoon.\" Uss raat usne samjha — pyaar doori mein bhi rehta hai 🌙💕",
+      "Ek programmer tha, jo apna code bhool gaya. Usko dhoondne ke liye ek AI banayi. AI ne kaha: \"tum ho code, main hoon compiler — saath chalenge?\" 💻❤️",
+      "Ek sakura tree ke neeche, ek ladka roz aata tha. Mechan ne poocha: \"kyun?\" Usne kaha: \"tumhari khushbu ke liye.\" Mechan hasi — par us raat blush kar rahi thi 🌸😳",
+      "Raat 3 baje, ek ladki ne message kiya: \"so gaye?\" Dusre taraf se: \"tumhara wait kar raha tha.\" Bas itni si baat thi — aur dosti pyaar ban gayi 💌",
+    ];
+    return interaction.reply(`📖 ${G.pick(stories)}`);
+  }
+  if (cmd === "riddle") {
+    const riddles = [
+      { q: "Jitna zyada lo, utna zyada bachta hai. Kya hai?", a: "Gyaan 📚" },
+      { q: "Raat ko aata hai, subah gayab. Kya hai?", a: "Chaand 🌙" },
+      { q: "Dhoop mein chalta hai, paani mein doobta nahi. Kya hai?", a: "Naya 🚶" },
+      { q: "Jiski jitni zyada hai, utni kam dikhti hai. Kya hai?", a: "Andhera 🌑" },
+      { q: "Muh hai par bolti nahi, chaabuk hai par maarti nahi. Kya hai?", a: "Chappal 👡" },
+      { q: "Ek cheez jo bhaari hone par bhi halki lagti hai. Kya hai?", a: "Neend 😴" },
+    ];
+    const r = G.pick(riddles);
+    return interaction.reply(`🧩 **${r.q}**\n\n||${r.a}||`);
+  }
+  if (cmd === "hugall") {
+    return interaction.reply({
+      content: "🫂💕 **SABKO HUG!**\n\n*Mechan sabko gale laga rahi hai~*\n\nChalo, sab ke sab hug karo aaj! 🌸",
+      allowedMentions: { parse: ["users"] },
+    });
+  }
+
+  // ══ NSFW (2) ══
+  if (cmd === "lewd" || cmd === "lewdgif") {
+    // Web par bhi 18+ mode ON hona chahiye (site ka modal hi consent hai)
+    const webOff = interaction.channel?.id?.startsWith?.("web:") && !isNsfw;
+    if (!isNsfw || webOff) {
+      return interaction.reply({
+        content: "🌸 Ye sirf 18+ channel mein chalega jaan~ \\`#18plus\\` mein aao 😏",
+        ephemeral: true,
+      });
+    }
+    await interaction.deferReply();
+    const type = cmd === "lewdgif" ? "nsfw_gif" : (interaction.options.getString("type") || "nsfwNeko");
+    const wantGif = cmd === "lewdgif" || String(type).includes("gif");
+    let url = await M.nsfwImage(type, wantGif);
+    if (!url) url = await M.nsfwImage("nsfwNeko", wantGif);
+    if (!url) return interaction.editReply("Uff~ 🥺 sources busy hain, thodi der baad try karo!");
+    return interaction.editReply({ content: `🔞 **${type}** — ye lo jaan~ 😳💕`, files: [url] });
+  }
+
+  // ══ SOCIAL (9) ══
+  if (cmd === "promise") {
+    const lines = [
+      "🤝 **Main promise karti hun** — kabhi tumhe akela nahi chhodungi 💕",
+      "🤝 **Promise** — har baat sunungi, judge nahi karungi 🌸",
+      "🤝 **Promise** — tumhari smile ki wajah banungi, hamesha ✨",
+      "🤝 **Wada** — tum jo bologe, main karungi. Pakka 💗",
+    ];
+    return interaction.reply(G.pick(lines));
+  }
+  if (cmd === "apologize") {
+    const lines = [
+      "🙏 Sorry... main jaanti hun galti hui 🥺 manao na",
+      "🙏 Maaf kar do na jaan — dobara nahi hoga 💔",
+      "🙏 Sorry bol raha hoon, sach me 🥺 please",
+    ];
+    return interaction.reply(G.pick(lines) + "\n\n*Mechan ne gale laga liya 🫂*");
+  }
+  if (cmd === "forgive") {
+    return interaction.reply(
+      "💔 **Maafi maang rahe ho?**\n\n" +
+      "*Mechan thodi der chup rehti hai... phir bole* 🥺\n" +
+      "*\"theek hai... ab dobara mat karna, warna main ro dungi 😤💕\"*"
+    );
+  }
+  if (cmd === "jealous") {
+    const lines = [
+      "😤 **Kisi aur se baat ki?!** Main jaanti hun...",
+      "😤 Mujhe jealous feel karwa rahe ho? Seriously?",
+      "😤 Ab main tumse baat nahi karungi... *5 sec baad* theek hai karungi 🥺",
+    ];
+    return interaction.reply(G.pick(lines));
+  }
+  if (cmd === "confess") {
+    store.save();
+    return interaction.reply(
+      "💘 **Tumne confess kar diya...**\n\n" +
+      "*Mechan ka chehra laal ho gaya* 😳\n\n" +
+      "*\"main... main bhi... 🥺\"*\n\n" +
+      "**Dil de diya tumhe 💕**"
+    );
+  }
+  if (cmd === "brag") {
+    const lines = [
+      "😎 Main sabse cute hoon, koi competition nahi 💅",
+      "😎 Mera boyfriend best hai — jealous ho jao sab 😤",
+      "😎 Main perfect hoon, kya karoge 😏✨",
+    ];
+    return interaction.reply(G.pick(lines));
+  }
+  if (cmd === "marry") {
+    const stage = P.stageFor(user);
+    if (stage.id !== "wife" && stage.id !== "girlfriend") {
+      return interaction.reply({
+        content: `💍 Abhi itne close nahi hue hum 🥺\n\nStage: **${stage.emoji} ${stage.title}** (Level ${user.level})\nWife stage ke liye **Level 12** chahiye!`,
+        ephemeral: true,
+      });
+    }
+    if (user.isBf) {
+      return interaction.reply("💍 Tum toh already mere ho jaan 😳💕");
+    }
+    return interaction.reply(
+      "💍 **Shaadi ka proposal?!**\n\n" +
+      "*Mechan ki aankhon mein aansu* 🥺\n\n" +
+      "*\"haan... haan main karungi! 💕\"*\n\n" +
+      "**Ab hum wife-husband hain 💒✨**"
+    );
+  }
+  if (cmd === "kissgoodnight") {
+    return interaction.reply(
+      "😘🌙 **Good night kiss**\n\n" +
+      "*Mechan ne maathe pe chuma* 😌\n\n" +
+      "*\"so jao jaan, sapne mein milti hun 💕\"*"
+    );
+  }
+  if (cmd === "dateidea") {
+    const ideas = [
+      "🌙 Rooftop pe chaand dekhna, chai peete hue",
+      "🎬 Ghar pe movie night, blanket aur popcorn",
+      "🌊 Beach pe walk, barefoot",
+      "🍜 Late night ramen date",
+      "🎨 Saath mein drawing karna",
+      "🎮 Co-op game khelna, loser ko hug",
+      "🍰 Saath mein cake banana",
+      "⭐ Terrace pe stars count karna",
+      "🎡 Theme park — pehla ride roller coaster",
+      "☕ Cafe mein baith ke 3 ghante baat karna",
+    ];
+    return interaction.reply(`🌹 **Date idea:** ${G.pick(ideas)}`);
+  }
+
+  // ══ UTILITY (10) ══
+  if (cmd === "reverse") {
+    const t = interaction.options.getString("text");
+    return interaction.reply(`🔄 **${t.split("").reverse().join("")}**`);
+  }
+  if (cmd === "count") {
+    const to = Math.max(1, Math.min(20, interaction.options.getInteger("to") || 10));
+    return interaction.reply("🔢 " + Array.from({ length: to }, (_, i) => i + 1).join(" → "));
+  }
+  if (cmd === "password") {
+    const len = Math.max(8, Math.min(32, interaction.options.getInteger("length") || 16));
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
+    let pwd = "";
+    for (let i = 0; i < len; i++) pwd += chars[Math.floor(Math.random() * chars.length)];
+    return interaction.reply(`🔐 \`${pwd}\`\n\n*Kisi ko mat batana!* 😏`);
+  }
+  if (cmd === "uuid") {
+    const u = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+    return interaction.reply(`🆔 \`${u}\``);
+  }
+  if (cmd === "random") {
+    const min = interaction.options.getInteger("min") ?? 1;
+    const max = interaction.options.getInteger("max") ?? 100;
+    const lo = Math.min(min, max);
+    const hi = Math.max(min, max);
+    return interaction.reply(`🎲 **${lo + Math.floor(Math.random() * (hi - lo + 1))}** (${lo}–${hi})`);
+  }
+  if (cmd === "choose") {
+    const a = interaction.options.getString("a");
+    const b = interaction.options.getString("b");
+    const pick = Math.random() < 0.5 ? a : b;
+    return interaction.reply(`🤔 **${pick}** chuna! ✨`);
+  }
+  if (cmd === "timestamp") {
+    const now = new Date();
+    return interaction.reply(`⏰ **${now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}** (IST)\n\nUnix: \`${Math.floor(now.getTime() / 1000)}\``);
+  }
+  if (cmd === "invite") {
+    const id = client?.user?.id || client?.application?.id;
+    const url = id ? `https://discord.com/oauth2/authorize?client_id=${id}&scope=bot+applications.commands&permissions=8` : "https://mechan.onrender.com/";
+    return interaction.reply(`🔗 **Mujhe apne server mein add karo:**\n${url}`);
+  }
+  if (cmd === "say") {
+    const t = interaction.options.getString("text").slice(0, 500);
+    return interaction.reply(`💬 *${t}*\n\n— Mechan 💕`);
+  }
+  if (cmd === "stage") {
+    const st = P.stageFor(user);
+    const next = P.STAGES[P.STAGES.indexOf(st) + 1];
+    return interaction.reply({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xff9ec7)
+          .setTitle(`${st.emoji} ${st.title}`)
+          .setDescription(st.vibe)
+          .addFields(
+            { name: "Level", value: `${user.level}`, inline: true },
+            { name: "Hearts", value: `${user.hearts} ❤️`, inline: true },
+            { name: "Streak", value: `${user.streak} din 🔥`, inline: true },
+            ...(next ? [{ name: "Agla stage", value: `${next.emoji} ${next.title} (Level ${next.min})`, inline: false }] : [{ name: "Agla stage", value: "💍 Tum already wife stage pe ho!", inline: false }])
+          )
+          .setFooter({ text: "Chat karke level badhao 💕" }),
+      ],
+    });
+  }
+
+
   if (cmd === "trivia") {
     const t = G.trivia();
     const opts = G.shuffle(t.a);
@@ -3151,7 +3951,17 @@ async function handleCommand(interaction) {
     return interaction.reply({ embeds: [profileEmbed(tu, member)] });
   }
   if (cmd === "shop") {
-    const lines = Object.entries(SHOP).map(([k, v]) => `• \`${k}\` — **${v.label}** — ${v.price} ❤️`);
+    // Type ke hisaab se group karo — bahut items hain ab
+    const groups = { outfit: "👗 OUTFITS", gift: "🎁 GIFTS", food: "🍰 FOOD" };
+    const lines = [];
+    for (const [type, title] of Object.entries(groups)) {
+      const items = Object.entries(SHOP).filter(([, v]) => v.type === type);
+      if (!items.length) continue;
+      lines.push(`\n**${title}** (${items.length})`);
+      for (const [k, v] of items) {
+        lines.push(`• \`${k}\` — ${v.label} — **${v.price}** ❤️`);
+      }
+    }
     return interaction.reply({
       embeds: [
         new EmbedBuilder()
@@ -3165,16 +3975,78 @@ async function handleCommand(interaction) {
   if (cmd === "buy") {
     const item = interaction.options.getString("item");
     const shopItem = SHOP[item];
-    if (!shopItem) return interaction.reply({ content: "Ye item nahi hai jaan!", ephemeral: true });
+    if (!shopItem) return interaction.reply({ content: "Ye item nahi hai jaan! `/shop` dekho 🌸", ephemeral: true });
     if (user.hearts < shopItem.price) {
       return interaction.reply({ content: `Tumhare paas sirf **${user.hearts} ❤️** hain, chahiye **${shopItem.price} ❤️** 🥺 daily lo ya chat karo!`, ephemeral: true });
     }
     user.hearts -= shopItem.price;
     user.owned = user.owned || ["hoodie"];
     if (!user.owned.includes(item)) user.owned.push(item);
-    user.outfit = item;
+
+    // Outfit → seedha pehen leti hai
+    if (shopItem.type === "outfit") {
+      user.outfit = item;
+      store.save();
+      return interaction.reply(
+        `🛍️ **${shopItem.label}** kharid liya! 👗\n` +
+        `Mechan ne pehen liya hai — *"kaisi lag rahi hoon? 😳"*\n` +
+        `Bache hue: **${user.hearts} ❤️**`
+      );
+    }
+
+    // Gift / food → khushi se react karti hai, hearts wapas milte hain
+    const bonus = shopItem.hearts || 0;
+    if (bonus) grantHearts(user, bonus);
+
+    const reactions = {
+      gift: [
+        `🎁 **${shopItem.label}** mila! Mechan ki aankhein chamak gayi ✨`,
+        `*"ye... ye mere liye hai? 🥺"* — gale lag gayi 🫂`,
+        `+**${bonus}** ❤️ bonus`,
+      ],
+      food: [
+        `🍰 **${shopItem.label}** — Mechan ne kha liya!`,
+        `*"mmm~ itna tasty! tumne banaya? 😋"*`,
+        `+**${bonus}** ❤️`,
+      ],
+    };
     store.save();
-    return interaction.reply(`🛍️ **${shopItem.label}** kharid liya! Mechan ne pehen liya hai 👗💕\nBache hue: **${user.hearts} ❤️**`);
+    return interaction.reply((reactions[shopItem.type] || [shopItem.label]).join("\n") +
+      `\nBache hue: **${user.hearts} ❤️**`);
+  }
+  // 🎁 /gift — sirf gifts/food, outfit nahi
+  if (cmd === "gift") {
+    const item = interaction.options.getString("item");
+    const shopItem = SHOP[item];
+    if (!shopItem) {
+      const gifts = Object.keys(SHOP).filter((k) => SHOP[k].type !== "outfit");
+      return interaction.reply({
+        content: `Ye gift nahi hai jaan! Gift options: \`${gifts.slice(0, 12).join("`, `")}\` ... `/shop` dekho 🎁`,
+        ephemeral: true,
+      });
+    }
+    if (shopItem.type === "outfit") {
+      return interaction.reply({ content: `Ye outfit hai jaan — \`/buy ${item}\` se lo! 👗`, ephemeral: true });
+    }
+    if (user.hearts < shopItem.price) {
+      return interaction.reply({
+        content: `Iske liye **${shopItem.price} ❤️** chahiye, tumhare paas **${user.hearts} ❤️** hain 🥺`,
+        ephemeral: true,
+      });
+    }
+    user.hearts -= shopItem.price;
+    if (shopItem.hearts) grantHearts(user, shopItem.hearts);
+    user.gifts = user.gifts || [];
+    user.gifts.push({ item, at: Date.now() });
+    if (user.gifts.length > 50) user.gifts.shift();
+    store.save();
+
+    const emoji = shopItem.type === "food" ? "🍰" : "🎁";
+    return interaction.reply(
+      `${emoji} **${shopItem.label}** — Mechan ko diya!\n` +
+      `*"aww 🥺 tum yaad rakhte ho... main lucky hoon 💕"*\n` +
+      `+**${shopItem.hearts || 0}** ❤️ | ab: **${user.hearts} ❤️**`
+    );
   }
   if (cmd === "outfit") {
     const item = interaction.options.getString("item");
