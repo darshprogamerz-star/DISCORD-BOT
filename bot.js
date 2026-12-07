@@ -60,6 +60,7 @@ const W = require("./lib/webchat");
 const WC = require("./lib/webcommands");
 const UPL = require("./lib/upload");
 const RM = require("./lib/realmode");
+const TX = require("./lib/transcript");
 const RT = require("./lib/runtime");
 const { createPanelHandler } = require("./lib/webpanel");
 
@@ -686,6 +687,40 @@ async function runWebCommand({ command, options = {}, user, isNsfw, channelId, r
     snap = RM.sanitizeSnapshot(snap, realPhotoFor);
   }
 
+  // 📜 TRANSCRIPT — command bhi chat ka hissa hai
+  //
+  //  ⚠️ BUG THA: ye sanitizer se PEHLE record hota tha → real mode mein
+  //     archive mein raw anime text aa jaata tha ("🌸 waifu"), jab user ko
+  //     sanitized version dikh raha hota tha. Ab sanitizer ke BAAD, taaki
+  //     jo dikha wahi archive mein jaaye.
+  try {
+    const txSid =
+      channelId && String(channelId).startsWith("web:")
+        ? String(channelId).slice(4)
+        : "cmd";
+
+    TX.record({
+      sid: txSid,
+      role: "user",
+      text: "/" + command + (Object.keys(options || {}).length
+        ? " " + Object.entries(options).map(([k, v]) => `${k}:${v}`).join(" ")
+        : ""),
+      cmd: command,
+      real: realMode,
+      nsfw: !!isNsfw,
+    });
+    TX.record({
+      sid: txSid,
+      role: "assistant",
+      text: snap.content || "(embed)",
+      media: snap.files && snap.files.length ? snap.files : null,
+      real: realMode,
+      nsfw: !!isNsfw,
+    });
+  } catch (e) {
+    console.warn("transcript cmd:", e?.message);
+  }
+
   return snap;
 }
 
@@ -861,9 +896,31 @@ async function webChat(req, res, body) {
   // media resolve
   const { text, media } = await webResolveMedia(reply, nsfwMode, msg, sid, realMode);
 
-  // history save
+  // history save (LLM context — sirf 30 messages)
   webPushHistory(sid, "user", msg);
   webPushHistory(sid, "assistant", text || reply);
+
+  // 📜 TRANSCRIPT — poora record panel ke liye (alag file, no cap issues)
+  try {
+    TX.record({
+      sid,
+      role: "user",
+      text: msg,
+      photo: photoMeta ? photoMeta.desc || "(photo)" : null,
+      real: realMode,
+      nsfw: nsfwMode,
+    });
+    TX.record({
+      sid,
+      role: "assistant",
+      text: text || reply,
+      media: media.length ? media : null,
+      real: realMode,
+      nsfw: nsfwMode,
+    });
+  } catch (e) {
+    console.warn("transcript:", e?.message);
+  }
 
   // ── XP / hearts / LEVEL (Discord jaisa hi) ──
   //

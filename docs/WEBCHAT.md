@@ -1719,6 +1719,199 @@ node tests/photo-upload.js
 
 Suite total: **714 checks, 0 fail.**
 
+---
+
+## 📜 Chat History — panel se poora record (Dec 2026)
+
+**User request:** "website me asa bhi add karde ki me usse user ne kya kya chat ki he sab dekh paau"
+
+**Kya tha:** `webHistMap` sirf **30 messages** rakhta tha (LLM context ke liye).
+Session expire hote hi (24h) wo bhi chala jaata tha. Admin ko kuch nahi
+dikhta tha.
+
+**Ab:** `lib/transcript.js` — har message ka permanent record, panel mein
+`📜 Chats` tab.
+
+### Panel — 📜 Chats tab
+
+```
+┌──────────────┬─────────────────────────────────────────┐
+│ 📜 Website Chats                                        │
+│ [12 messages] [12 aaj] [0 photos] [2.1 MB]              │
+│                                                          │
+│ 🔍 [dhoondho…  ] [Sab▾] [Sab modes▾] [🔍] [✕]         │
+│                                                          │
+│ ┌────────────┐  ┌────────────────────────────────────┐ │
+│ │ edeMlPLk9… │  │ edeMlPLk9… · 12 messages    ⬇️ 🗑️ │ │
+│ │ Real 🔞 📷 │  ├────────────────────────────────────┤ │
+│ │ "mujhe     │  │        User · aaj 14:32             │ │
+│ │  chai..."  │  │        ┌──────────────────────┐     │ │
+│ │ 12 msgs    │  │        │ mujhe chai pasand hai│     │ │
+│ ├────────────┤  │        └──────────────────────┘     │ │
+│ │ xK9pQz2…   │  │  💕 Mechan · aaj 14:32              │ │
+│ │ "aaj mau…" │  │     ┌────────────────────────┐      │ │
+│ │ 6 msgs     │  │     │ haan jaan, chai best hai│     │ │
+│ └────────────┘  │     └────────────────────────┘      │ │
+│                  │  🌷 [image thumbnail]                │ │
+│                  └────────────────────────────────────┘ │
+└──────────────┬─────────────────────────────────────────┘
+```
+
+**Left** — conversations (latest activity pehle), badges ke saath:
+- 🌷 Real mode mein hui thi
+- 🔞 18+ mode mein hui thi
+- 📷 kitni photos bheji
+
+**Right** — poora chat, WhatsApp jaisa:
+- user ke messages right-aligned (blue), Mechan ke left (pink)
+- commands par `/joke` tag
+- media thumbnails (image/video, click → full size)
+- photo upload par "📷 photo bheji: ..." (vision description)
+- timestamp har message par
+
+### Search
+
+| Filter | Kaise |
+|---|---|
+| **Text** | `?text=chai` — user + Mechan dono ke messages mein |
+| **Role** | `?role=user` ya `?role=assistant` |
+| **Real mode** | `?real=1` ya `?real=0` |
+| **18+ mode** | `?nsfw=1` |
+| **Session** | `?sid=xxx` |
+
+Results conversation cards mein group hote hain — jis chat mein match
+mila wo highlight hoti hai.
+
+### Actions
+
+| Button | Kya karta hai |
+|---|---|
+| **⬇️ Export** | Us chat ka JSON download |
+| **🗑️ Delete** | Chat permanently delete (memory session bhi clear) |
+
+### Storage
+
+```
+DATA_DIR/transcripts.json
+{
+  "version": 1,
+  "entries": [
+    { "seq": 1, "ts": 1796644781445, "sid": "edeMlPL…", "role": "user",
+      "text": "mujhe chai pasand hai", "real": false },
+    { "seq": 2, "ts": 1796644781502, "sid": "edeMlPL…", "role": "assistant",
+      "text": "haan jaan, chai best hai", "media": ["https://…"] }
+  ]
+}
+```
+
+- **Alag file** — `mechan.json` (users/settings) se alag, taaki wo bada na ho
+- **Debounced save** (5s) — har message par disk write nahi
+- **Atomic rename** — `.tmp` → rename, halfway crash par file na toote
+- **Caps** — 500 messages/session, 20000 total (purane auto-delete)
+- **Corrupt file** → crash nahi, empty se shuru
+
+### 2 asli bugs jo test ne pakde
+
+**Bug 1 — per-session cap kabhi lagta hi nahi tha**
+
+```js
+// ❌ PURANA
+const cutoff = sameSid[sameSid.length - MAX_PER_SESSION].ts;
+log = log.filter(x => !(x.sid === entry.sid && x.ts < cutoff));
+```
+
+Fast loop mein saare entries ka `ts` **same millisecond** hota hai →
+`x.ts < cutoff` kabhi true nahi → kuch delete nahi hota. 550 entries pade
+rehte the.
+
+```js
+// ✅ NAYA — index based
+const dropCount = sameSid.length - MAX_PER_SESSION;
+const dropSeqs = new Set(sameSid.slice(0, dropCount).map(x => x.seq));
+log = log.filter(x => !dropSeqs.has(x.seq));
+```
+
+**Bug 2 — conversation sort random tha**
+
+`sort((a,b) => b.last - a.last)` — same ms par tie, order arbitrary
+(naya chat kabhi neeche, kabhi upar). Ab monotonic `seq` counter se.
+
+### Bug jo maine khud pakda
+
+**Transcript sanitizer se PEHLE record ho raha tha**
+
+```js
+// ❌ PURANA (bot.js)
+let snap = interaction._snapshot();
+TX.record({ text: snap.content });        // raw anime text
+snap = RM.sanitizeSnapshot(snap, ...);    // user ko saaf dikhta tha
+```
+
+Real mode mein user ko "show" dikhta tha, par archive mein "anime" save hota
+tha. Ab sanitizer ke **baad**:
+
+```js
+// ✅ NAYA
+snap = RM.sanitizeSnapshot(snap, realPhotoFor);
+TX.record({ text: snap.content });        // jo dikha wahi save
+```
+
+### Memory leak fix
+
+Panel se chat delete karne par transcript to jaata tha, par **memory session
+24h tak padi rehti thi** — aur bot ko wahi purana context yaad rehta tha
+jo admin ne delete kiya. Ab `dropSession()`:
+
+```js
+// lib/webpanel.js — chats/delete route
+const removed = TX.deleteSession(sid);
+const killed = W.dropSession(sid);   // memory se bhi hatao
+// → { ok: true, removed: 12, sessionCleared: true }
+```
+
+### Privacy
+
+⚠️ Panel **bina auth** khulta hai. Matlab jise bhi `/panel` ka URL pata hai
+wo sab chats padh sakta hai. Panel mein warning banner hai. Production se
+pehle `PANEL_TOKEN` env ya reverse-proxy auth lagana chahiye.
+
+**Sirf website chat record hoti hai** — Discord DMs nahi.
+
+### Naya file
+
+`lib/transcript.js` — 300 lines, koi dependency nahi:
+
+| Function | Kaam |
+|---|---|
+| `record()` | ek message add karo (caps + flags + media) |
+| `conversations()` | session-wise summary (latest pehle) |
+| `search()` | text + sid + date + role + mode filters |
+| `session()` | ek chat ka poora history (chronological) |
+| `stats()` | total / aaj / photos / storage |
+| `deleteSession()` | ek chat delete |
+| `clearAll()` | sab kuch |
+
+### Tests
+
+`tests/chat-transcripts.js` — **98 checks**:
+- module (record, truncation, media cap, flags)
+- conversations (sort, preview, counts, `(commands)` fallback)
+- search (text, case, filters, pagination, caps, bad input)
+- session + caps (**500 limit actually lagti hai**)
+- stats (totals consistent)
+- delete/clear
+- persistence (valid JSON, tmp leftover, corrupt file, parallel writes)
+- wiring (TX require, **sanitizer ke baad**, panel routes)
+- panel UI (tab, inputs, ids, XSS escape)
+- live server (chat → panel → search → delete → session cleared)
+
+```
+node tests/chat-transcripts.js
+→ PASS: 98 | FAIL: 0
+```
+
+Suite total: **812 checks, 0 fail.**
+
 ## 🎛️ Admin Panel — `/panel` (bina login)
 
 Link: **`https://mechan.onrender.com/panel`**
