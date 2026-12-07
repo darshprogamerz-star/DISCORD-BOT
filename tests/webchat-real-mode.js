@@ -66,10 +66,13 @@ const post = async (path, body) => {
   const html = await (await fetch(B + "/")).text();
 
   t("realBtn button hai", /id="realBtn"/.test(html));
-  t("button emoji 🌍", /id="realBtn"[^>]*>🌍</.test(html));
-  t("button title", /title="Real mode — asli ladki"/.test(html));
-  t("armed CSS hai", /#realBtn\.armed/.test(html));
-  t("body.real CSS hai", /body\.real \{|body\.real\{/.test(html));
+  // v2: header do rows mein — "seg" (segmented control) button
+  t("realBtn segmented", /id="realBtn" class="seg"/.test(html));
+  t("button anime label", /🌸 <span class="segTxt">Anime<\/span>/.test(html));
+  t("seg .on CSS", /#realBtn\.on/.test(html));
+  t("mode badge", /id="modeNow"/.test(html));
+  t("mode badge real css", /\.modeNow\.real/.test(html));
+  t("body.real CSS hai", /body\.real \.av/.test(html));
   t("applyReal() defined", /function applyReal\(\)/.test(html));
   t("setReal() defined", /function setReal\(on\)/.test(html));
   t("localStorage mechan_real", /mechan_real/.test(html));
@@ -216,6 +219,75 @@ const post = async (path, body) => {
   const media5 = r5.j.media || [];
   t("real mode: koi gif nahi", !media5.some((u) => /\.gif(\?|$)/i.test(u)), JSON.stringify(media5).slice(0, 100));
   t("real mode gif req 200", r5.status === 200);
+
+  // ─────────────────────────────────────────────
+  //  8. COMMANDS REAL-AWARE (image commands)
+  //
+  //  /hug /kiss /img /waifu /neko /act /cuddleimg sab real mode
+  //  mein real photo dete hain. Discord par flag nahi → anime.
+  // ─────────────────────────────────────────────
+  console.log("\n── REAL-AWARE COMMANDS ──");
+
+  const s3 = await post("/api/command", { command: "help", options: {}, sid: "" });
+  const sid3 = s3.j.sid;
+  await post("/api/real", { sid: sid3, real: true });
+
+  // action commands (78) — hug/kiss examples
+  for (const c of ["hug", "kiss", "pat", "boop"]) {
+    const rr = await post("/api/command", { command: c, options: {}, sid: sid3, real: true });
+    const files = rr.j.files || [];
+    t("/" + c + " real photo", files.some((u) => /pollinations/.test(u)), JSON.stringify(files).slice(0, 80));
+    t("/" + c + " koi anime nahi", !files.some((u) => /nekos|purrbot|danbooru|waifu\.pics/i.test(u)));
+  }
+
+  // /img, /waifu, /neko, /act, /cuddleimg
+  for (const pair of [
+    ["img", { theme: "anime" }],
+    ["waifu", { type: "sfw_pic" }],
+    ["neko", {}],
+    ["act", { action: "random" }],
+    ["cuddleimg", {}],
+  ]) {
+    const c = pair[0];
+    const o = pair[1];
+    const rr = await post("/api/command", { command: c, options: o, sid: sid3, real: true });
+    const files = rr.j.files || [];
+    t("/" + c + " real photo", files.some((u) => /pollinations/.test(u)), JSON.stringify(files).slice(0, 80));
+    t("/" + c + " no anime CDN", !files.some((u) => /nekos|purrbot|danbooru|gelbooru|waifu\.pics/i.test(u)));
+  }
+
+  // __webReal flag bot.js mein
+  {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "..", "bot.js"), "utf8");
+    t("_webReal flag set hota hai", /interaction\._webReal = true/.test(src));
+    t("wantsReal helper", /function wantsReal\(/.test(src));
+    t("realOrAnimeImage helper", /function realOrAnimeImage/.test(src));
+    t("78 actions real-aware", /wantsReal\(interaction\)/.test(src) && /includes\(cmd\)/.test(src));
+  }
+
+  // NSFW real prompt — hoodie nahi, boudoir hai
+  {
+    const nsfwP = PERS.realSelfPrompt("selfie", true);
+    t("NSFW prompt: no hoodie", !/hoodie/.test(nsfwP), nsfwP.slice(0, 100));
+    t("NSFW prompt: boudoir", /boudoir/.test(nsfwP));
+    t("NSFW prompt: adult", /adult woman/.test(nsfwP));
+    t("NSFW prompt: no anime", !ANIME_WORDS.test(nsfwP));
+  }
+
+  // realSceneForTag mapping
+  {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "..", "bot.js"), "utf8");
+    t("realSceneForTag helper", /function realSceneForTag/.test(src));
+    t("NSFW tag map", /boobs\|pussy\|anal\|cum\|blowjob/.test(src));
+  }
+
+  // Header — 2 rows, mode badge
+  {
+    t("header 2 rows", /class="hrow1"/.test(html) && /class="hrow2"/.test(html));
+    t("mode badge", /id="modeNow"/.test(html));
+    t("no .armed CSS", !/\.armed/.test(html));
+    t("seg buttons", /class="seg"/.test(html));
+  }
 
   // ─────────────────────────────────────────────
   //  8. DISCORD UNTOUCHED

@@ -275,6 +275,50 @@ const webGifCooldown = new Map();
 // NSFW image tags — real mode mein ye bhi real photo se serve honge
 const NSFW_TAG_RE = /^(hentai|ero|ahegao|yuri|nsfwn?eko|nsfw_pic|booru|anal|boobs|pussy|blowjob|cum|masturbation|nsfw)$/i;
 
+// Anime NSFW tag → real mode ka scene.
+// "anal"/"boobs" jaise tags real mode mein seedha prompt nahi jaate —
+// hum unhe ek tasteful scene mein badal dete hain (explicit prompts
+// Pollinations par block ho jaate hain, aur real mode "tasteful" hai).
+function realSceneForTag(tag) {
+  const t = String(tag || "").toLowerCase();
+  if (/boobs|pussy|anal|cum|blowjob|masturbation|hentai|ero|ahegao/.test(t)) return "selfie";
+  if (/nsfw|nsfwneko|booru|yuri/.test(t)) return "cute";
+  if (/neko/.test(t)) return "neko";
+  return "selfie";
+}
+
+// ============================================================
+//  🌍 REAL MODE — image commands ke liye ek hi gate
+//
+//  Problem: /waifu, /img, /neko, /act, /cuddleimg sab anime sources
+//  se aate hain. Real mode mein wo anime hi dete the → mix ho jaata.
+//
+//  Fix: interaction ke `_webReal` flag se pata karo (runWebCommand
+//  set karta hai) aur har image command isi helper se URL le.
+//  Discord par flag kabhi set nahi hota → Discord bilkul untouched.
+// ============================================================
+function wantsReal(interaction) {
+  return interaction && interaction._webReal === true;
+}
+
+/**
+ * Image command ka URL do — real mode aware.
+ * @param {object} interaction
+ * @param {string} category  selfie | cute | neko | maid | uniform | any ...
+ * @param {boolean} nsfw
+ */
+function realOrAnimeImage(interaction, category, nsfw = false) {
+  if (wantsReal(interaction)) {
+    const scene = NSFW_TAG_RE.test(String(category)) ? realSceneForTag(category) : category;
+    return GEN.pollinationsRealImage(P.realSelfPrompt(scene, !!nsfw), {
+      width: 768,
+      height: 960,
+      model: "flux",
+    }).url;
+  }
+  return null; // caller apna anime path chalaye
+}
+
 // [IMG:x] aur [GIF:x] tags ko URLs mein badlo
 async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "anon", realMode = false) {
   const media = [];
@@ -303,8 +347,10 @@ async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "ano
     if (realMode) {
       try {
         const isNsfwTag = NSFW_TAG_RE.test(lc);
+        // Anime ka tag → real mode ka scene (explicit tag seedha nahi jaata)
+        const scene = isNsfwTag ? realSceneForTag(lc) : lc;
         const u = GEN.pollinationsRealImage(
-          P.realSelfPrompt(lc, isNsfwTag && nsfwMode),
+          P.realSelfPrompt(scene, isNsfwTag && nsfwMode),
           { width: 768, height: 960, model: "flux" }
         ).url;
         if (u) media.push(u);
@@ -581,7 +627,7 @@ function webCommandList() {
 }
 
 // Command chalao — fake interaction ke saath handleCommand() call
-async function runWebCommand({ command, options = {}, user, isNsfw, channelId }) {
+async function runWebCommand({ command, options = {}, user, isNsfw, channelId, realMode = false }) {
   const interaction = WC.makeInteraction({
     commandName: command,
     options,
@@ -589,6 +635,10 @@ async function runWebCommand({ command, options = {}, user, isNsfw, channelId })
     channelId: channelId || "web",
     isNsfw: !!isNsfw,
   });
+
+  // 🌍 REAL MODE — image commands isi flag se real photo dete hain.
+  //    Discord par ye kabhi set nahi hota → anime path untouched.
+  if (realMode) interaction._webReal = true;
 
   // channel.isDMBased() = true hai shim mein → isAdultAllowed() true
   // Matlab NSFW commands bhi chalenge (user ne maanga).
@@ -1096,6 +1146,7 @@ function startHealthServer() {
           user: { id: `${WEB_UID_PREFIX}${sid}`, username: user.name || "friend", displayName: user.name || "friend" },
           isNsfw,
           channelId: `web:${sid}`,
+          realMode: sess?.real === true,
         });
 
         return jsonReply(res, 200, { sid, ...out });
@@ -3200,15 +3251,20 @@ async function handleCommand(interaction) {
       return interaction.reply({ content: "Sorry cutie~ is channel mein ye nahi 🙈 NSFW channel mein try karo!", ephemeral: true });
     }
     await interaction.deferReply();
+
+    // 🌍 REAL MODE — anime source ko chhoo bhi na
+    let url = realOrAnimeImage(interaction, type === "selfie" ? "selfie" : type, !SFW_ALLOWED.includes(type));
+
     const SFW_TYPES = {
       sfw_pic: "anime", neko: "neko", maid: "maid",
       uniform: "uniform", selfie: "any",
     };
-    let url = null;
-    if (SFW_TYPES[type]) {
-      url = await M.sfwImage(SFW_TYPES[type]);
-    } else {
-      url = await M.nsfwImage(type, type === "hentai_gif" || type === "nsfw_gif");
+    if (!url) {
+      if (SFW_TYPES[type]) {
+        url = await M.sfwImage(SFW_TYPES[type]);
+      } else {
+        url = await M.nsfwImage(type, type === "hentai_gif" || type === "nsfw_gif");
+      }
     }
 
     if (!url) return interaction.editReply("Uff~ 🥺 sources busy hain jaan, thodi der baad try karo na!");
@@ -3228,7 +3284,8 @@ async function handleCommand(interaction) {
   if (cmd === "img") {
     await interaction.deferReply();
     const theme = interaction.options.getString("theme") || "any";
-    const url = await M.sfwImage(theme);
+    // 🌍 REAL MODE → real photo, anime nahi
+    const url = realOrAnimeImage(interaction, theme) || (await M.sfwImage(theme));
     if (!url) return interaction.editReply("Uff~ koi source nahi mila jaan 🥺 dobara try karo!");
     return interaction.editReply({
       content: "Ye lo jaan~ 🌸✨",
@@ -3240,6 +3297,14 @@ async function handleCommand(interaction) {
   }
   if (cmd === "act") {
     await interaction.deferReply();
+
+    // 🌍 REAL MODE — anime action GIF bilkul nahi. Real photo bhejo.
+    if (wantsReal(interaction)) {
+      const url = realOrAnimeImage(interaction, "cute");
+      if (!url) return interaction.editReply("Uff~ 🥺 thodi der baad try karo!");
+      return interaction.editReply({ content: "Ye lo jaan~ 🌷", files: [url] });
+    }
+
     let action = interaction.options.getString("action") || "random";
     if (action === "random") {
       const pool = Object.keys(M.NEKOS_BEST_ALL).filter((k) => !["neko", "waifu", "kitsune", "husbando"].includes(k));
@@ -3251,19 +3316,30 @@ async function handleCommand(interaction) {
   }
   if (cmd === "neko") {
     await interaction.deferReply();
-    const url = (await M.sfwImage("neko")) || (await M.fetchNekosBest("neko"));
+    // 🌍 REAL MODE mein catgirl nahi — real photo (billi ke saath)
+    const url =
+      realOrAnimeImage(interaction, "neko") ||
+      (await M.sfwImage("neko")) ||
+      (await M.fetchNekosBest("neko"));
     if (!url) return interaction.editReply("Neko bhaag gayi 🥺 dobara try karo!");
     return interaction.editReply({ content: "Nya~ 🐱💕", files: [url] });
   }
   if (cmd === "cuddleimg") {
     await interaction.deferReply();
-    const url = (await M.fetchNekosBest("cuddle")) || (await M.fetchNekosBest("hug"));
+    // 🌍 REAL MODE mein anime GIF nahi — real photo
+    const url =
+      realOrAnimeImage(interaction, "cute") ||
+      (await M.fetchNekosBest("cuddle")) ||
+      (await M.fetchNekosBest("hug"));
     if (!url) return interaction.editReply("Cuddle GIF nahi mili 🥺");
     return interaction.editReply({ content: "Aa jao, cuddle karein 🫂💕", files: [url] });
   }
   if (cmd === "gen") {
     const idea = interaction.options.getString("kya");
-    const style = interaction.options.getString("style") || config.genDefaultStyle;
+    // 🌍 REAL MODE — style force "realistic" (anime style bhi real ban jaaye)
+    const style = wantsReal(interaction)
+      ? "realistic"
+      : interaction.options.getString("style") || config.genDefaultStyle;
     const fast = interaction.options.getBoolean("fast") || false;
 
     if (!idea || !idea.trim()) {
@@ -3581,13 +3657,28 @@ async function handleCommand(interaction) {
   if (ACTIONS[cmd]) {
     const a = ACTIONS[cmd];
     const target = interaction.options.getUser?.("user");
-    const actionName = a.gif || a.label;
-    const url = (await M.fetchNekosBest(actionName)) || (await M.sfwGif(actionName));
     const line = G.pick(ACTION_LINES[cmd] || ACTION_LINES_EXTRA[cmd] || ["💕"]);
     const targetText = target ? `**${target.username}** ko ` : "";
     if (a.counter && user[a.counter] !== undefined) user[a.counter] += 1;
     if (["hug", "pat", "kiss"].includes(cmd)) grantHearts(user, 2);
     store.save();
+
+    // 🌍 REAL MODE — anime action GIF bilkul nahi.
+    //    Real mode mein action ka TEXT rehta hai, par image real photo
+    //    hoti hai (affection wale actions → cute selfie, baaki → normal).
+    if (wantsReal(interaction)) {
+      const soft = ["hug", "cuddle", "snuggle", "hold", "handhold", "lean", "forehead",
+        "kiss", "kiss_love", "blowkiss", "peck", "nuzzle", "squeeze", "heart_hands",
+        "lappillow", "pat", "comfort"].includes(cmd);
+      const url = realOrAnimeImage(interaction, soft ? "cute" : "selfie");
+      return interaction.reply({
+        content: `${a.emoji} **Mechan** ne ${targetText}${a.verb}!\n*"${line}"*`,
+        files: url ? [url] : undefined,
+      });
+    }
+
+    const actionName = a.gif || a.label;
+    const url = (await M.fetchNekosBest(actionName)) || (await M.sfwGif(actionName));
     return interaction.reply({
       content: `${a.emoji} **Mechan** ne ${targetText}${a.verb}!\n*"${line}"*`,
       files: url ? [url] : undefined,

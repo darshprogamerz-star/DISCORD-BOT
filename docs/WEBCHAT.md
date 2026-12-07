@@ -1342,6 +1342,170 @@ Isse 🔞 button **gayab** ho jaata hai aur API `nsfwAllowed: false` bhejti hai.
 
 ---
 
+---
+
+## 🎨 Anime ↔ Real — ab poora alag (Dec 2026 fix)
+
+Pehle problem thi: **real mode mein bhi anime aa raha tha**, aur buttons
+mix ho rahe the. Ab dono alag-alag hain — koi leak nahi.
+
+### Kya galat tha
+
+| Problem | Kyun |
+|---|---|
+| `/hug`, `/kiss`, `/pat` + 75 aur actions real mode mein **anime GIF** de rahe the | action handler seedha `M.fetchNekosBest()` call karta tha, real flag dekhta hi nahi |
+| `/img`, `/waifu`, `/neko`, `/act`, `/cuddleimg` real mode mein **anime** | same — koi real branch nahi |
+| NSFW real prompt mein **hoodie** pehni hui thi | `REAL_SELF_LOOK` mein hoodie hardcoded tha, "intimate" ke saath contradiction → model confuse → SFW image |
+| `[IMG:boobs]` jaisa tag real mode mein seedha prompt jaata tha | Pollinations explicit block karta hai → blank/fail |
+| Header mein **5 buttons** ek row mein | mobile par squeeze, "mix" lagta tha |
+
+### Fix 1 — ek hi gate (`_webReal`)
+
+```js
+// runWebCommand — sirf website par set hota hai
+if (realMode) interaction._webReal = true;
+
+// helper
+function wantsReal(i) { return i && i._webReal === true; }
+
+function realOrAnimeImage(interaction, category, nsfw) {
+  if (wantsReal(interaction)) {
+    const scene = NSFW_TAG_RE.test(category) ? realSceneForTag(category) : category;
+    return GEN.pollinationsRealImage(P.realSelfPrompt(scene, nsfw), {model:"flux"}).url;
+  }
+  return null; // caller apna anime path chalaye
+}
+```
+
+**Discord par `_webReal` kabhi set nahi hota** → Discord bilkul untouched.
+
+### Fix 2 — saare image commands real-aware
+
+| Command | Real mode |
+|---|---|
+| `/hug` `/kiss` `/pat` + 75 actions | **real photo** (soft actions → cute scene) |
+| `/img` | real photo, `theme` ka scene |
+| `/waifu` | real photo, `type` ka scene |
+| `/neko` | real photo (billi ke saath) |
+| `/act` | real photo — anime GIF bilkul nahi |
+| `/cuddleimg` | real photo |
+| `/gen` | style force `realistic` |
+
+### Fix 3 — NSFW real prompts alag
+
+Pehle: `...wearing an oversized beige hoodie... intimate private photo` ←
+hoodie + intimate = model confused.
+
+Ab do alag looks:
+
+```js
+// SFW
+REAL_SELF_LOOK = "...wearing an oversized beige hoodie..."
+
+// NSFW — alag look, alag scenes
+REAL_NSFW_LOOK   = "...slim curvy figure, natural body, adult woman"
+REAL_NSFW_SCENES = {
+  selfie: "lying on bed, mirror selfie, warm fairy lights, intimate private moment",
+  cute:   "in bed under white sheets, morning light, intimate private moment",
+  ...
+}
+// + boudoir photography, tasteful sensual, soft warm lighting
+```
+
+Anime tags ka mapping — explicit tag seedha nahi jaata:
+
+```js
+function realSceneForTag(tag) {
+  if (/boobs|pussy|anal|cum|blowjob|masturbation|hentai|ero|ahegao/.test(t)) return "selfie";
+  if (/nsfw|nsfwneko|booru|yuri/.test(t)) return "cute";
+  if (/neko/.test(t)) return "neko";
+  return "selfie";
+}
+```
+
+**Result:** `/waifu boobs` + real + 18+ → real boudoir photo (hoodie nahi,
+explicit block nahi).
+
+### Fix 4 — header redesign (buttons mix nahi honge)
+
+**Pehle** — ek row, 5 buttons:
+```
+[💕 Mechan online] [🌙 Stranger Lv1] [🔊] [🌍] [🔞] [↻] [🎛️]
+              ← mobile par sab squeeze ho jaate the
+```
+
+**Ab** — do rows, saaf:
+
+```
+┌──────────────────────────────────────────┐
+│ 💕 Mechan              🌸 Anime          │  ← row 1: naam + mode badge
+│    ● online                              │
+├──────────────────────────────────────────┤
+│ [🌙 Lv1] [🌸 Anime] [🔞 SFW] [🔊] [↻] [🎛️] │  ← row 2: scrollable
+└──────────────────────────────────────────┘
+```
+
+- **Mode badge** (top-right) — ek nazar mein pata: `🌸 Anime` ya `🌷 Real`
+- **Segmented buttons** — `🌸 Anime` / `🌷 Real` aur `🔞 SFW` / `🔥 18+`
+- ON state par **gradient fill** (green = real, red/pink = 18+)
+- Row 2 horizontally **scroll** hoti hai — chhoti screen par bhi kuch na toote
+- 380px se chhoti screen par labels chhup jaate hain, sirf emoji
+
+### Fix 5 — chat mein confirmation bubble
+
+Button dabate hi chat mein ek chhota message aata hai — mix-up na ho:
+
+> 🌷 **Real mode ON** — ab main asli hoon jaan. Koi anime nahi.
+> Photo maango to real selfie milegi 💕
+
+> 🔥 **18+ mode ON** — ab sab allowed hai jaan. Sensitive content aayega 😳
+
+### Fix 6 — suggestions mode ke hisaab se
+
+| Suggestion | Anime | Real |
+|---|---|---|
+| 👋 Hi | ✅ | ✅ |
+| 💭 Kya kar rahi ho? | ✅ | ✅ |
+| 📸 Photo bhejo | ✅ | ✅ |
+| 🤳 Selfie | — | ✅ |
+| 🧠 Mera naam yaad? | ✅ | ✅ |
+| 💖 I love you | ✅ | ✅ |
+
+### Final matrix
+
+| | Anime mode | Real mode |
+|---|---|---|
+| **Persona** | anime waifu, ears/tail | asli ladki, anime ka zikr nahi |
+| **Chat photo** | Nekos.best / Danbooru / Purrbot | Pollinations flux (real photo) |
+| **`/hug` etc (78)** | anime action GIF | real photo |
+| **`/img` `/waifu` `/neko`** | anime art | real photo |
+| **`/act`** | anime GIF | real photo |
+| **GIF tags** | allowed (cooldown) | **band** |
+| **`/gen` style** | user choice | forced `realistic` |
+| **NSFW photo** | hentai/booru sources | real boudoir |
+| **Outfits** | costume (maid, bunny) | aaj ka kapda (hoodie, saree) |
+| **Avatar** | 💕 pink gradient | 🌷 warm gradient |
+| **Badge** | 🌸 Anime | 🌷 Real |
+
+### Tests
+
+`tests/webchat-real-mode.js` — **103 checks** (34 naye):
+
+- 4 action commands (`/hug` `/kiss` `/pat` `/boop`) real photo + no anime CDN
+- 5 image commands (`/img` `/waifu` `/neko` `/act` `/cuddleimg`) real photo
+- `_webReal` flag + `wantsReal` + `realOrAnimeImage` helpers
+- NSFW prompt: no hoodie, boudoir, adult, no anime words
+- `realSceneForTag` + NSFW tag mapping
+- Header: 2 rows, mode badge, `.seg`, no `.armed`
+- Client JS parse + no `${` leak
+
+```
+node tests/webchat-real-mode.js
+→ PASS: 103   FAIL: 0
+```
+
+Suite total: **650 checks, 0 fail.**
+
 ## 🎛️ Admin Panel — `/panel` (bina login)
 
 Link: **`https://mechan.onrender.com/panel`**

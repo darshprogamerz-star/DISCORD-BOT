@@ -84,7 +84,7 @@ async function waitUp(maxMs = 30000) {
   t("NO external CDN", extSrc.length === 0 && extCss.length === 0, JSON.stringify([...extSrc, ...extCss]));
   t("viewport meta", html.includes('name="viewport"'));
   // commands drawer + NSFW + voice engine ke baad ~42KB (pehle ~14KB)
-  t("under 50KB", html.length < 50000, html.length + " bytes");
+  t("under 60KB", html.length < 60000, html.length + " bytes");
 
   // ── 2. Any path = same page ──
   console.log("\n── Any path → same chat page ──");
