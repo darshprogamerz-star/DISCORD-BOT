@@ -58,6 +58,8 @@ const V = require("./lib/voice");
 const G = require("./lib/games");
 const W = require("./lib/webchat");
 const WC = require("./lib/webcommands");
+const UPL = require("./lib/upload");
+const RM = require("./lib/realmode");
 const RT = require("./lib/runtime");
 const { createPanelHandler } = require("./lib/webpanel");
 
@@ -651,14 +653,74 @@ async function runWebCommand({ command, options = {}, user, isNsfw, channelId, r
       throw e;
     }
   }
-  return interaction._snapshot();
+
+  let snap = interaction._snapshot();
+
+  // 🌍 REAL MODE SANITIZER — sabse aakhri choke point.
+  //
+  //  Har command ka output yahan se guzarta hai. Real mode mein
+  //  anime words (🌸 waifu/neko/anime), anime emoji, aur anime CDN
+  //  URLs sab saaf ho jaate hain — command ko alag se real-aware
+  //  banane ki zaroorat nahi.
+  //
+  //  ⚠️ Discord par ye block kabhi nahi chalta (realMode=false).
+  if (realMode) {
+    // realPhotoFor: scene → Pollinations real photo URL
+    const cache = new Map();
+    const realPhotoFor = (scene) => {
+      try {
+        const key = String(scene || "selfie");
+        if (cache.has(key)) return cache.get(key);
+        const url = GEN.pollinationsRealImage(P.realSelfPrompt(key, !!isNsfw), {
+          width: 768,
+          height: 960,
+          model: "flux",
+        }).url;
+        cache.set(key, url);
+        return url;
+      } catch (e) {
+        console.warn("realmode photo:", e?.message);
+        return null;
+      }
+    };
+    snap = RM.sanitizeSnapshot(snap, realPhotoFor);
+  }
+
+  return snap;
 }
 
 // ── Main handler ──
 async function webChat(req, res, body) {
-  const msg = String(body?.message || "").trim();
-  if (!msg) return jsonReply(res, 400, { error: "message khaali hai" });
+  let msg = String(body?.message || "").trim();
   if (msg.length > 900) return jsonReply(res, 400, { error: "Message bahut lamba hai (900 max)" });
+
+  // 🖼️ PHOTO UPLOAD — user ne photo bheji?
+  //
+  //  Discord ke `[user ne image bheji: ...]` jaisa hi format use karte
+  //  hain, taaki persona code badalna na pade. Photo bina text ke bhi
+  //  bhej sakte ho — us case mein Mechan khud comment karegi.
+  let photoMeta = null;
+  if (body?.photo) {
+    try {
+      const { buf, mime, size } = UPL.parseDataUrl(body.photo);
+      const desc = await describeImage(buf, {
+        mime,
+        prompt:
+          "Ye photo kya hai? 2-3 line Hinglish mein batao. Agar koi insaan hai to " +
+          "uska mood/expression bhi batao. Emoji use karo. Judge mat karo.",
+      });
+      photoMeta = { size, mime, desc: UPL.cleanDescription(desc) || null };
+      const prefix = desc
+        ? `[user ne photo bheji: ${UPL.cleanDescription(desc)}]`
+        : "[user ne ek photo bheji]";
+      msg = msg ? `${prefix}\n${msg}` : prefix;
+    } catch (e) {
+      // Bad file → user ko seedha batao, chat fail na ho
+      return jsonReply(res, 400, { error: e?.message || "photo upload fail" });
+    }
+  }
+
+  if (!msg) return jsonReply(res, 400, { error: "message khaali hai" });
 
   // session
   //
@@ -832,6 +894,7 @@ async function webChat(req, res, body) {
     stageUp: stageMsg || null,   // rishta badla to message
     xp: user.xp,
     hearts: user.hearts,
+    photo: photoMeta ? { seen: true, desc: photoMeta.desc } : null,
   });
 }
 
@@ -1020,7 +1083,10 @@ function startHealthServer() {
             maintenance: true,
           });
         }
-        const body = await readJsonBody(req);
+        // 🖼️ photo upload ke saath body badi ho sakti hai
+        //    (6MB image → ~8MB base64 → JSON). Text-only ke liye 64KB kaafi
+        //    tha, par photo reject ho jaati thi.
+        const body = await readJsonBody(req, 9 * 1024 * 1024);
         return await webChat(req, res, body);
       } catch (e) {
         console.error("api/chat:", e?.message);
@@ -1586,15 +1652,31 @@ async function chatWithLLM({ channelId, userId, user, userText, isNsfw, extra = 
   throw lastErr || new Error("LLM se reply nahi mila");
 }
 
-// Vision: image URL → description
-async function describeImage(url) {
+// Vision: buffer/data-URL → description
+//
+// 🖼️ UPGRADE: pehle sirf URL leta tha (Discord attachment download).
+//    Ab buffer bhi leta hai — website/panel upload ke liye. Ek hi code
+//    dono jagah, alag-alag API call nahi.
+async function describeImage(input, opts = {}) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
+    let buf;
+    let type;
+
+    if (Buffer.isBuffer(input)) {
+      buf = input;
+      type = opts.mime || UPL.sniffMime(buf) || "image/jpeg";
+    } else {
+      const res = await fetch(String(input), { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      buf = Buffer.from(await res.arrayBuffer());
+      type = res.headers.get("content-type") || "image/jpeg";
+    }
+
     if (buf.length > 8 * 1024 * 1024) throw new Error("file too big");
-    const type = res.headers.get("content-type") || "image/jpeg";
+
     const b64 = buf.toString("base64");
+    const ask = opts.prompt ||
+      "Ye image kya hai? 2-3 line mein simple Hindi/Hinglish mein batao, emoji ke saath.";
     const completion = await llm.chat.completions.create({
       model: config.llmVisionModel,
       max_tokens: 200,
@@ -1602,7 +1684,7 @@ async function describeImage(url) {
         {
           role: "user",
           content: [
-            { type: "text", text: "Ye image kya hai? 2-3 line mein simple Hindi/Hinglish mein batao, emoji ke saath." },
+            { type: "text", text: ask },
             { type: "image_url", image_url: { url: `data:${type};base64,${b64}` } },
           ],
         },
@@ -3007,23 +3089,26 @@ async function handleCommand(interaction) {
   if (cmd === "help") {
     const embed = new EmbedBuilder()
       .setColor(0xff9ec7)
-      .setTitle("💕 Mechan — Commands")
-      .setDescription("Mechan se baat karne ke liye **mention** karo ya `/chat` use karo. DM mein seedha message bhejo!")
+      .setTitle("Mechan")
+      .setDescription(
+        "Baat karne ke liye **mention** karo ya `/chat` use karo. DM mein seedha message bhejo.\n" +
+        "`/help` ka full list · `☰` website par saare commands."
+      )
       .addFields(
-        { name: "💬 Chat", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
-        { name: "🌸 Images/GIFs", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
-        { name: "🎨 AI Photo Banao", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho\n`/sources` — kaunse sources chal rahe hain (live test)", inline: false },
-        { name: "🎲 Random Action", value: "`/act` — koi bhi action GIF", inline: false },
+        { name: "💬 Chat & Memory", value: "`/chat`, `/reset`, `/mode`, `/diary`, `/sapna`", inline: false },
+        { name: "🖼️ Images", value: "`/img` (theme choose karo), `/waifu`, `/gif`, `/gifsearch`, `/neko`, `/cuddleimg`", inline: false },
+        { name: "🎨 AI Photo", value: "`/gen` — jo chaho likho, AI photo banayegi! (14 styles + 5 NSFW)\n`/genstyles` — saare styles dekho\n`/sources` — kaunse sources chal rahe hain (live test)", inline: false },
+        { name: "🎲 Actions", value: "`/act` — koi bhi action GIF", inline: false },
         {
           name: `🤗 Actions (${Object.keys(ACTIONS).length})`,
           value:
             "Discord par groups mein hain: `/affection`, `/playful`, `/reaction`, `/silly`, `/social`\n" +
-            "*Website par har action alag button hai* 🌸\n\n" +
+            "*Website par har action alag button hai*\n\n" +
             Object.keys(ACTIONS).map((a) => `\`${a}\``).join(" "),
           inline: false,
         },
         {
-          name: "🎲 Games (23)",
+          name: "🎮 Games",
           value:
             "`/8ball` `/truth` `/dare` `/truthordare` `/wouldyourather` `/neverhaveiever` `/ship` `/trivia` `/animeguess`\n" +
             "**Naye:** `/dice` `/coinflip` `/slot` `/roulette` `/rps` `/mathquiz` `/scramble` `/hangman` `/emojiquiz`\n" +
@@ -3031,37 +3116,37 @@ async function handleCommand(interaction) {
           inline: false,
         },
         {
-          name: "💬 Fun (10)",
+          name: "✨ Fun",
           value:
             "`/compliment` `/cheer` `/inspire` `/joke` `/pun` `/fact` `/quote` `/story` `/riddle` `/hugall`",
           inline: false,
         },
         {
-          name: "💞 Social (9)",
+          name: "💞 Social",
           value:
             "`/promise` `/apologize` `/forgive` `/jealous` `/confess` `/brag` `/marry` `/kissgoodnight` `/dateidea`",
           inline: false,
         },
         {
-          name: "🔞 NSFW (2)",
+          name: "🔞 18+",
           value: "`/lewd` `/lewdgif` — sirf 18+ channel mein 🔥",
           inline: false,
         },
         {
-          name: "❤️ Economy (36 items!)",
+          name: "🛍️ Economy",
           value:
             "`/daily` `/balance` `/profile` `/shop` `/buy` `/gift` `/outfit` `/propose`\n" +
             "**20 outfits · 15 gifts · 7 food** — `/shop` se dekho! 🛍️",
           inline: false,
         },
         {
-          name: "🔧 Tools (9)",
+          name: "🔧 Tools",
           value:
             "`/reverse` `/count` `/password` `/uuid` `/random` `/choose` `/timestamp` `/invite` `/say`",
           inline: false,
         },
         {
-          name: "💞 Relationship & Utility",
+          name: "📅 Relationship",
           value:
             "`/stage` `/birthday` `/anniversary` `/date` `/roleplay`\n" +
             "`/remind` `/reminders` `/afk` `/study` `/stats` `/voice` `/autoreact`",
@@ -3069,7 +3154,7 @@ async function handleCommand(interaction) {
         }
       )
       .setFooter({
-        text: `Mechan 💕 — ${commands.length} commands, sab tumhare liye`,
+        text: `Mechan · ${commands.length} commands`,
       });
     return interaction.reply({ embeds: [embed] });
   }
@@ -3214,6 +3299,14 @@ async function handleCommand(interaction) {
   if (cmd === "gif") {
     await interaction.deferReply();
     const q = interaction.options.getString("query") || "";
+
+    // 🌍 Real mode — anime GIF bilkul nahi, real photo
+    if (wantsReal(interaction)) {
+      const url = realOrAnimeImage(interaction, "cute");
+      if (!url) return interaction.editReply("Uff~ 🥺 thodi der baad try karo!");
+      return interaction.editReply({ content: "Ye lo jaan~ 🌷", files: [url] });
+    }
+
     let gif = null;
     if (isNsfw) {
       gif = (await M.fetchWaifu(true, true)) || (await M.fetchNekosMoeTagged(["animated", "gif"]));
@@ -3233,6 +3326,13 @@ async function handleCommand(interaction) {
   if (cmd === "gifsearch") {
     await interaction.deferReply();
     const q = interaction.options.getString("query");
+
+    // 🌍 Real mode — anime GIF source (nekos.best) nahi. Real photo.
+    if (wantsReal(interaction)) {
+      const url = realOrAnimeImage(interaction, "selfie");
+      if (!url) return interaction.editReply("Uff~ 🥺 thodi der baad try karo!");
+      return interaction.editReply({ content: `🔍 **${q}**`, files: [url] });
+    }
     const gif = await M.searchGif(q);
     if (!gif) {
       const fallback = await M.sfwGif(q);
@@ -3777,11 +3877,18 @@ async function handleCommand(interaction) {
     );
   }
   if (cmd === "scramble") {
-    const r = G.scramble();
+    // 🌷 real mode → anime word nahi, aam zindagi ka word
+    const real = wantsReal(interaction);
+    const r = G.scramble({ real });
+    if (real) {
+      return interaction.reply(
+        `🔤 **${r.scrambled}**\n\n${r.hint} letters ka word hai! ||${r.word}||`
+      );
+    }
     return interaction.reply(`🔤 **${r.scrambled}**\n\n${r.hint} letters ka anime word hai! ||${r.word}||`);
   }
   if (cmd === "hangman") {
-    const r = G.hangman();
+    const r = G.hangman({ real: wantsReal(interaction) });
     return interaction.reply(
       `🪢 **${r.masked}**\n\n💡 Hint: ${r.hint}\n📏 ${r.length} letters\n\n||${r.word}||`
     );
@@ -4131,6 +4238,12 @@ async function handleCommand(interaction) {
     return interaction.reply({ content: `🧠 **Trivia:** ${t.q}`, components: [row] });
   }
   if (cmd === "animeguess") {
+    // 🌍 Real mode mein anime guess game ka koi matlab nahi — saaf mana karo
+    if (wantsReal(interaction)) {
+      return interaction.reply(
+        "🌷 Real mode mein anime quiz nahi jaan — `/trivia` ya `/emojiquiz` try karo na~"
+      );
+    }
     const a = G.animeGuess();
     const wrong = G.shuffle(G.ANIME_GUESS.filter((x) => x.title !== a.title)).slice(0, 3).map((x) => x.title);
     const opts = G.shuffle([a.title, ...wrong]);

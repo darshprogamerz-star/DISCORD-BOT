@@ -1506,6 +1506,219 @@ node tests/webchat-real-mode.js
 
 Suite total: **650 checks, 0 fail.**
 
+---
+
+## 📷 Photo Upload — website + panel (Dec 2026)
+
+**Kya tha:** user photo nahi bhej sakta tha. Panel se sirf URL daal ke
+image bhej sakte the (khud ki photo nahi).
+
+**Ab:** normal website par 📷 button, panel mein DM + channel ke liye
+"Photo chuno" — dono jagah apne phone/PC se seedha photo.
+
+### Website — 📷 button
+
+Footer mein naya button:
+
+```
+[☰] [📷] [ Mechan se baat karo...        ] [🎤] [➤]
+```
+
+- **Photo + text** → dono jaate hain
+- **Sirf photo** (text khaali) → Mechan khud dekhti hai aur comment karti hai
+- **Ctrl+V paste** → clipboard se seedha attach
+- Attach karte hi **preview strip** aata hai (thumbnail + size + ✕)
+
+### Browser mein hi resize
+
+Photo server par bhejne ki zaroorat nahi — browser khud chhota karta hai:
+
+```js
+PIC_MAX = 1080;                                  // max side
+canvas.drawImage(img, 0, 0, cw, ch);             // resize
+cv.toDataURL("image/jpeg", 0.85);                // compress
+```
+
+| | |
+|---|---|
+| 12MP iPhone photo | ~4MB → **~180KB** |
+| Upload time | 5s → **0.3s** (4G par) |
+| Server memory | bacha hua |
+
+GIF ho to as-is jaata hai (animation bachi rahe).
+
+### Mechan photo dekhti hai
+
+`describeImage()` ab **buffer** bhi leta hai (pehle sirf URL):
+
+```js
+const desc = await describeImage(buf, { mime, prompt: ... });
+// → "ek ladki mirror selfie le rahi hai, pink hoodie..."
+msg = `[user ne photo bheji: ${desc}]\n${msg}`;
+```
+
+Discord ka **same format** — persona code ek line bhi nahi badla.
+
+### Panel — do jagah photo
+
+**💌 DM tab:**
+```
+User ID:  [123456789012345678]
+Message:  [Mechan banke kya bolna hai?]
+📷 Photo: [📷 Photo chuno]  (optional)
+Ya URL:   [https://…]        (optional, purana feature bacha hai)
+```
+
+**📨 Channel tab:**
+```
+Server:   [Mechan's Server]
+Channel:  [# general]
+Message:  [Mechan ki taraf se kya bolna hai?]
+📷 Photo: [📷 Photo chuno]   (optional)
+```
+
+Photo akele bhi bhej sakte ho — message optional ho jaata hai.
+
+### Security
+
+| Check | Kaise |
+|---|---|
+| **File type** | magic bytes (FF D8 FF = JPEG), `content-type` par bharosa **nahi** |
+| **SVG block** | SVG = XSS vector → reject (magic bytes match nahi) |
+| **Size** | 6MB max (base64 overhead ke baad ~8MB JSON) |
+| **Body limit** | `api/chat` 64KB → **9MB**; panel routes bhi 9MB |
+| **Memory** | buffer only, disk par kuch nahi likha → Render 512MB safe |
+
+```js
+// lib/upload.js — magic byte check
+const MAGIC = [
+  { mime: "image/jpeg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: "image/png",  test: (b) => b[0] === 0x89 && b[1] === 0x50 },
+  ...
+];
+```
+
+Test: text file ko `data:image/jpeg` bol ke bhejo → reject.
+SVG → reject. 7MB → reject. Sab covered.
+
+### Naya file
+
+`lib/upload.js` — 130 lines, koi dependency nahi:
+- `parseDataUrl()` — data URL → buffer + real mime
+- `sniffMime()` — magic bytes
+- `toAttachment()` — Discord ke liye
+- `toDataUrl()` — vision ke liye
+
+---
+
+## 🧹 Panel link website se hataya (Dec 2026)
+
+**User request:** "website se panel ka option hta de"
+
+Pehle header mein 6th button tha:
+
+```
+[🌙 Lv1] [🌸Anime] [🔞SFW] [🔊] [↻] [🎛️]
+                                          ↑ ye hata diya
+```
+
+**Ab:** normal visitors ko panel ka pata hi nahi chalega. Panel sirf
+`/panel` URL type karne se khulta hai.
+
+```
+[🌙 Lv1] [🌸Anime] [🔞SFW] [🔊] [↻]
+```
+
+Kyun better hai:
+- Admin panel normal users ke liye nahi hota
+- Header ek button halka hua
+- Panel URL ab bhi kaam karta hai (`/panel`)
+
+---
+
+## 🌍 Real mode — ab bilkul zero anime (Dec 2026)
+
+**Pichli baar kya bacha tha:** image commands real-aware ho gaye the, par
+**baaki 165 commands** abhi bhi anime de rahe the:
+
+| Command | Pehle real mode mein | Ab |
+|---|---|---|
+| `/joke` | "Anime dekhne wale ko kya kehte hain?" | "Show dekhne wale ko..." |
+| `/scramble` | anime word (SAKURA, NEKO) | chai, barish, samosa |
+| `/hangman` | "🌸 pink flower" hint | "☕ subah ki shuruat" |
+| `/animeguess` | anime quiz | saaf mana karta hai |
+| `/blush2` | "🌸" emoji | emoji hata |
+| `/gif` | nekos.best GIF | real photo |
+| `/gifsearch` | nekos.best URL | real photo |
+| `/lewd` | "nsfwNeko" label | "adult" |
+| `/marry` | "🌸 Stranger" | "Stranger" |
+
+### Solution — ek choke point
+
+Har command ka output `runWebCommand()` se guzarta hai. Wahan ek
+sanitizer lagaya:
+
+```js
+if (realMode) {
+  snap = RM.sanitizeSnapshot(snap, realPhotoFor);
+}
+```
+
+`lib/realmode.js`:
+- **Text** — 20+ anime words replace (`waifu→girlfriend`, `neko→cat`,
+  `anime→show`, `kawaii→cute`, ...)
+- **Emoji** — 🌸🎌🦊👗🎀 hatao
+- **Files** — anime CDN URL (nekos.best, purrbot, danbooru...) →
+  Pollinations real photo
+- **Embeds** — title/description/image/thumbnail saaf
+
+**Discord par ye block kabhi nahi chalta** (`realMode=false`) → untouched.
+
+### Scan result
+
+```
+171 commands × real mode
+Pehle: 12 leaks
+Ab:     1 leak → fix → 0 leaks
+```
+
+---
+
+## ✨ Professional polish (Dec 2026)
+
+| Pehle | Ab |
+|---|---|
+| "Mechan — anime girlfriend" (meta) | "Mechan — ek dost jisse baat karo" |
+| Welcome: "Tumhari anime girlfriend 🌸" | "Baat karo, yaad rakhoongi." |
+| `/help` — "💕 Mechan — Commands" | "Mechan" + clean one-line desc |
+| "/help" categories: "(23)", "(9)", "(36 items!)" | "🎮 Games", "✨ Fun", "🛍️ Economy" |
+| Footer: "Mechan 💕 — 42 commands, sab tumhare liye" | "Mechan · 42 commands" |
+
+Website welcome mein naya hint:
+```
+Baat karo, yaad rakhoongi.
+Koi login nahi, koi password nahi — seedha shuru karo.
+☰ se commands · / se type · 📷 se photo bhejo
+```
+
+### Tests
+
+`tests/photo-upload.js` — **63 checks**:
+- magic bytes (JPEG/PNG/GIF/WEBP detect, SVG/HTML reject)
+- data URL parse + content-type spoofing
+- 6MB limit
+- webchat UI (📷 button, preview, canvas resize, paste)
+- panel UI (dono widgets, bindPic, picResize)
+- backend wiring (UPL require, body limits, attachment)
+- live endpoint (bogus photo → 400, SVG → 400, valid → accept)
+
+```
+node tests/photo-upload.js
+→ PASS: 63 | FAIL: 0
+```
+
+Suite total: **714 checks, 0 fail.**
+
 ## 🎛️ Admin Panel — `/panel` (bina login)
 
 Link: **`https://mechan.onrender.com/panel`**

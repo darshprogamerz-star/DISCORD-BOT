@@ -309,11 +309,16 @@ const del = async (p) => {
   const fav = await fetch(B + "/panel/favicon.ico");
   t("favicon 204", fav.status === 204);
 
-  // website se panel link
+  // website se panel link — USER REQUEST: hata diya
+  //
+  //  Pehle header mein 🎛️ button tha. User ne kaha "website se panel ka
+  //  option hta de" — normal users ko admin panel dikhna hi nahi chahiye.
+  //  Panel sirf /panel URL se khulta hai.
   const site = await fetch(B + "/");
   const siteHtml = await site.text();
-  t("website header se panel link", siteHtml.includes('href="/panel"'));
-  t("panel link target blank", /href="\/panel"[^>]*target="_blank"/.test(siteHtml));
+  t("website header se panel link HATA diya", !siteHtml.includes('href="/panel"'));
+  t("header mein 🎛️ nahi", !siteHtml.includes("🎛️ Control Panel"));
+  t("panel /panel par khulta hai", (await fetch(B + "/panel")).status === 200);
 
   // discord chats untouched?
   {
