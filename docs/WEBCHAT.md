@@ -1136,6 +1136,162 @@ node tests/shop-and-new-commands.js
 6. **discord.js stub** mein `addSubcommand` ke andar options support nahi tha —
    stub update kiya (asli v14 jaisa).
 
+---
+
+## 🌍 Real Mode — anime ↔ asli ladki (sirf website)
+
+Header ka **🌍 button** dabao → Mechan anime se **asli 21 saal ki ladki** ban jaati hai.
+Dobara dabao → wapas anime.
+
+> ⚠️ **Sirf website ka feature.** Discord par ye button nahi hai aur kabhi
+> nahi hoga — wahan Mechan anime hi rehti hai.
+
+### Button
+
+```
+[🔊] [🌍] [🔞] [↻]
+```
+
+| State | Button | Avatar | Kya hota hai |
+|---|---|---|---|
+| **OFF** (default) | grey 🌍 | 💕 pink gradient | Anime Mechan — jaise pehle tha |
+| **ON** | green 🌍 (`#4ade80`) | 🌷 warm gradient | Asli ladki — sab real |
+
+State localStorage (`mechan_real`) + server session dono mein save hoti hai —
+page refresh ya restart ke baad bhi bani rehti hai.
+
+### ON karte hi kya badalta hai
+
+**1. Persona — anime layer band**
+
+System prompt ke **sabse upar** ek naya block lagta hai jo model ko saaf-saaf
+bolta hai:
+
+```
+🚫 "anime", "waifu", "catgirl", "kitsune", "neko", "ears", "tail",
+   "drawn", "illustration", "cartoon", "2D", "avatar", "AI", "bot" —
+   ek baar bhi mat bolna
+```
+
+Uske badle real duniya ka detail deta hai:
+
+- Raat ko phone pe leti hui, ek kaan pe earphone
+- Chai ka cup, baal bandhe hue
+- Cab mein traffic mein phansi
+- Hostel room, sirf table lamp
+- Tired hone pe aankhon ke neeche halke dark circles
+
+> 💡 Personality (possessive, caring, clingy, jealous) **waisi hi rehti hai**.
+> Sirf "duniya" badalti hai — anime se real.
+
+**2. Look — real**
+
+| Anime mode | Real mode |
+|---|---|
+| long pastel **pink** hair | pastel **pinkish-brown** (box dye) |
+| big sparkling **amethyst** eyes | big **dark brown/hazel** eyes |
+| 4'11", anime proportions | **5'4"**, normal build, thodi slim |
+| neko ears + tail pop out | koi ears/tail nahi |
+| "tail wag rahi hai" | normal human body language |
+
+**3. Outfit ka matlab badal jaata hai**
+
+Shop ke 20 outfits real mode mein "aaj kya pehni hai" ban jaate hain:
+
+| Outfit key | Anime mode | Real mode |
+|---|---|---|
+| `hoodie` | cozy oversized pink hoodie | oversized beige hoodie (ghar ka comfort) |
+| `school` | school uniform | simple kurti + jeans |
+| `maid` | maid costume | light blue scrubs |
+| `devil` | devil horns + dress | black slip dress (date night), |
+| `wedding` | wedding dress | white saree |
+
+`REAL_OUTFITS` — poori list `lib/personality.js` mein.
+
+**4. Photos — AI-generated REAL**
+
+```
+Anime mode:  Nekos.best / Danbooru / Purrbot  →  anime art
+Real mode:   Pollinations 'flux'              →  photorealistic photo
+```
+
+Koi anime source **bilkul** nahi chhoota — ek bhi CDN nahi. Prompt:
+`21 year old Indian woman, pastel pinkish-brown wavy hair, dark brown eyes,
+soft freckles, oversized beige hoodie, casual smartphone selfie, window light,
+realistic photo, shot on smartphone...`
+
+Har photo ka scene alag hota hai (`REAL_SELF_SCENES`):
+
+| Tag | Scene |
+|---|---|
+| `selfie` | smartphone selfie, bedroom window light |
+| `cute` | bed pe blanket ke saath, warm lamp |
+| `neko` | kamre mein billi ke saath, afternoon light |
+| `maid` | kitchen mein apron pehne |
+| `uniform` | kurti mein, khidki ke paas chai |
+| `any` | cozy bedroom, window light |
+
+**5. NSFW bhi real**
+
+18+ mode ON + real mode ON → **real** tasteful private photo. Koi hentai /
+danbooru / rule34 / gelbooru source nahi. Prompt mein `adult woman`,
+`realistic skin texture`, `tasteful` — par anime ka naam-o-nishan nahi.
+
+**6. GIF band**
+
+Real mode mein `[GIF:]` tags **ignore** ho jaate hain. Kyun? Saare GIFs anime
+hain — real mode mein anime GIF aa jaaye to mix ho jaayega. User ne GIF maanga
+ho to bhi real mode mein koi GIF nahi.
+
+> Bolo to real mode ke liye GIF/VOICE alag bhi bana sakte hain — abhi simple
+> rakha hai: real = sirf photo.
+
+### API
+
+| Endpoint | Body | Kaam |
+|---|---|---|
+| `POST /api/real` | `{sid, real: true/false}` | toggle + persist |
+| `POST /api/chat` | `{message, sid, real, nsfw}` | real flag ke saath chat |
+| `GET /api/history?sid=` | — | `real`, `nsfw` state wapas |
+
+Response mein `real: true/false` bhi aata hai — client UI sync kar leta hai
+(jaise `nsfw` karta hai).
+
+### Kya NAHI badalta
+
+- **Discord** — bilkul untouched. `handleCommand()`, `messageCreate`, persona
+  sab waisa hi. Test bhi verify karta hai.
+- **Levels / hearts / XP / rishta stages** — same
+- **Commands** — saare 171 same
+- **NSFW rules** — same (minors/real persons ka block hamesha)
+
+### Tests
+
+`tests/webchat-real-mode.js` — **69 checks**:
+
+- UI: button, CSS, JS wiring, localStorage, avatar switch
+- Persona: real block present, anime words blocked, look real, 19 outfits resolve
+- Self-photo prompt: har category mein koi anime word nahi, realistic/photo detail
+- Pollinations: `flux` model, **anime suffix bypass** (normal
+  `pollinationsImage()` suffix lagata hai — `pollinationsRealImage()` nahi)
+- API: toggle persist, history restore, invalid sid → 400
+- E2E: real photo = pollinations url, **koi anime CDN nahi**; NSFW = real, koi
+  hentai source nahi
+- OFF: wapas anime source, pollinations nahi
+- Real mode: GIF band
+- Discord: `handleCommand` aur `messageCreate` untouched
+
+```
+node tests/webchat-real-mode.js
+→ PASS: 69   FAIL: 0
+```
+
+### Preview
+
+`docs/real-mode-preview.jpg` — real mode ka sample photo (Pollinations flux):
+pinkish-brown wavy hair, brown eyes, freckles, beige hoodie, window light,
+phone selfie. Bilkul anime nahi.
+
 ## 🔞 NSFW mode (website par)
 
 User ne bola: *"NSFW waha use kar pau wo mana kar rhi he abhi"* — pehle website

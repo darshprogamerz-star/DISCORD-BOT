@@ -269,8 +269,11 @@ const WEB_NSFW_ON = "🔥 CHANNEL MODE: NSFW (18+ mode ALLOWED) — user ne khud
 // GIF cooldown per session — har message par GIF na aaye
 const webGifCooldown = new Map();
 
+// NSFW image tags — real mode mein ye bhi real photo se serve honge
+const NSFW_TAG_RE = /^(hentai|ero|ahegao|yuri|nsfwn?eko|nsfw_pic|booru|anal|boobs|pussy|blowjob|cum|masturbation|nsfw)$/i;
+
 // [IMG:x] aur [GIF:x] tags ko URLs mein badlo
-async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "anon") {
+async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "anon", realMode = false) {
   const media = [];
   let out = text;
 
@@ -290,6 +293,24 @@ async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "ano
 
   for (const [, cat] of imgs.slice(0, 2)) {
     const lc = String(cat).toLowerCase();
+
+    // 🌍 REAL MODE — koi anime source nahi. Har photo AI se generate
+    //    hoti hai (Pollinations flux = photorealistic). Isse anime aur
+    //    real kabhi mix nahi honge.
+    if (realMode) {
+      try {
+        const isNsfwTag = NSFW_TAG_RE.test(lc);
+        const u = GEN.pollinationsRealImage(
+          P.realSelfPrompt(lc, isNsfwTag && nsfwMode),
+          { width: 768, height: 960, model: "flux" }
+        ).url;
+        if (u) media.push(u);
+      } catch (e) {
+        console.warn("web real img:", e?.message);
+      }
+      continue;
+    }
+
     const SFW_THEMES = { cute: "anime", anime: "anime", neko: "neko", maid: "maid",
       uniform: "uniform", selfie: "any", waifu: "anime" };
     try {
@@ -323,7 +344,10 @@ async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "ano
   //    Ab user ka asli message check hota hai (Discord path jaisa).
   if (!imgs.length && isPhotoRequest(userText || out)) {
     try {
-      const u = await M.sfwImage("anime");
+      // 🌍 Real mode: anime source bilkul nahi — AI real photo
+      const u = realMode
+        ? GEN.pollinationsRealImage(P.realSelfPrompt("selfie", false), { width: 768, height: 960 }).url
+        : await M.sfwImage("anime");
       if (u) media.push(u);
     } catch (e) {
       console.warn("web forced img:", e?.message);
@@ -343,7 +367,7 @@ async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "ano
   //    Ab: 3 minute ka cooldown (Discord jaisa), aur user ne khud
   //    GIF maanga to bypass.
   const userWantsGif = /\b(gif|meme)\b/i.test(String(userText || ""));
-  if (gifs.length && media.length < 2) {
+  if (gifs.length && media.length < 2 && !realMode) {
     const now = Date.now();
     const lastGif = webGifCooldown.get(sid) || 0;
     const ok = userWantsGif || now - lastGif >= 3 * 60 * 1000;
@@ -625,12 +649,20 @@ async function webChat(req, res, body) {
     sess.nsfw = body.nsfw === true;
   }
 
-  // system prompt — Discord wala hi
+  // 🌍 REAL MODE toggle — sirf website ka feature (Discord par always off).
+  //    Anime ↔ real switch: session mein persist hota hai.
+  if (sess && typeof body?.real === "boolean") {
+    sess.real = body.real === true;
+  }
+  const realMode = sess?.real === true;
+
+  // system prompt — Discord wala hi (+ real layer agar ON)
   const sys = P.buildSystemPrompt({
     isNsfw: nsfwMode,
     user,
     facts: user?.facts || [],
     extra: nsfwMode ? WEB_NSFW_ON : WEB_SFW_ONLY,
+    realMode,
   });
 
   const messages = [
@@ -710,7 +742,7 @@ async function webChat(req, res, body) {
   }
 
   // media resolve
-  const { text, media } = await webResolveMedia(reply, nsfwMode, msg, sid);
+  const { text, media } = await webResolveMedia(reply, nsfwMode, msg, sid, realMode);
 
   // history save
   webPushHistory(sid, "user", msg);
@@ -737,6 +769,7 @@ async function webChat(req, res, body) {
     reply: text || "...",
     media: media.length ? media : null,
     nsfw: nsfwMode, // client ko current mode batao
+    real: realMode, // 🌍 anime ya real
     level: user.level,
     stage: newStage.id,
     stageTitle: newStage.title,
@@ -762,6 +795,8 @@ function webHistoryEndpoint(req, res, sid) {
     level: u.level,
     xp: u.xp,
     hearts: u.hearts,
+    real: W.getSession(sid)?.real === true, // 🌍 page refresh par button state
+    nsfw: W.getSession(sid)?.nsfw === true,
   });
 }
 
@@ -983,6 +1018,9 @@ function startHealthServer() {
         }
         const isNsfw = WEB_NSFW_ALLOWED && sess?.nsfw === true;
 
+        // 🌍 REAL MODE (sirf website) — session mein persist
+        if (typeof body?.real === "boolean") sess.real = body.real === true;
+
         // web user — Discord users se alag namespace
         const user = webUser(sid);
 
@@ -1001,6 +1039,24 @@ function startHealthServer() {
           return jsonReply(res, 500, { error: "Command fail ho gaya 😢" });
         }
         return;
+      }
+    }
+
+    // POST /api/real {sid, real} → 🌍 real mode toggle (sirf website)
+    //
+    //  Button dabate hi state server session mein save ho jaati hai,
+    //  taaki next message par persona turant badal jaaye.
+    if (url === "/api/real" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req, 4 * 1024);
+        const sid = String(body?.sid || "");
+        if (!sid || !W.getSession(sid)) {
+          return jsonReply(res, 400, { error: "session nahi mila — page refresh karo" });
+        }
+        W.getSession(sid).real = body?.real === true;
+        return jsonReply(res, 200, { ok: true, real: W.getSession(sid).real });
+      } catch (e) {
+        return jsonReply(res, 400, { error: "bad request" });
       }
     }
 
