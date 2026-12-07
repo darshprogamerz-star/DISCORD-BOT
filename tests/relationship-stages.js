@@ -117,7 +117,8 @@ t("Wife ~275 msgs", marks[12] <= 300, marks[12]);
 console.log("── GIF COOLDOWN ──");
 const botSrc = fs.readFileSync(path.join(ROOT, "bot.js"), "utf8");
 t("webGifCooldown map", botSrc.includes("webGifCooldown"));
-t("3 min cooldown", botSrc.includes("3 * 60 * 1000"));
+// 🎛️ Panel se gifCooldownMin badla ja sakta hai — ab runtime se aata hai
+t("gif cooldown runtime se", botSrc.includes("RT.flag(\"gifCooldownMin\")") && botSrc.includes("3"));
 t("user gif bypass", botSrc.includes("userWantsGif"));
 t("cooldown log", botSrc.includes("web gif: cooldown"));
 

@@ -58,6 +58,8 @@ const V = require("./lib/voice");
 const G = require("./lib/games");
 const W = require("./lib/webchat");
 const WC = require("./lib/webcommands");
+const RT = require("./lib/runtime");
+const { createPanelHandler } = require("./lib/webpanel");
 
 // ============================================================
 //  CRASH GUARDS
@@ -119,6 +121,7 @@ const client = new Client({
 //  HEALTH SERVER (Render)
 // ============================================================
 let botReady = false;
+let panelHandler = null;
 
 // ── Live Discord connection state ──
 // botReady sirf ek boolean tha jo kabhi false nahi hota tha.
@@ -370,7 +373,8 @@ async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "ano
   if (gifs.length && media.length < 2 && !realMode) {
     const now = Date.now();
     const lastGif = webGifCooldown.get(sid) || 0;
-    const ok = userWantsGif || now - lastGif >= 3 * 60 * 1000;
+    const cdMs = Math.max(0, RT.flag("gifCooldownMin")) * 60 * 1000;
+    const ok = userWantsGif || now - lastGif >= cdMs;
 
     if (!ok) {
       console.log("web gif: cooldown — skip");
@@ -652,7 +656,8 @@ async function webChat(req, res, body) {
   // 🌍 REAL MODE toggle — sirf website ka feature (Discord par always off).
   //    Anime ↔ real switch: session mein persist hota hai.
   if (sess && typeof body?.real === "boolean") {
-    sess.real = body.real === true;
+    // 🎛️ PANEL: real mode globally band? (webRealEnabled=false)
+    sess.real = RT.flag("webRealEnabled") ? body.real === true : false;
   }
   const realMode = sess?.real === true;
 
@@ -754,10 +759,10 @@ async function webChat(req, res, body) {
   //    hota tha → level kabhi nahi badhta → relationship stages dead.
   //    Ab Discord wala same curve (8 XP per message).
   user.stats.messages = (user.stats.messages || 0) + 1;
-  grantHearts(user, 1);
+  grantHearts(user, RT.flag("heartsPerMessage"));
 
   const oldStage = P.stageFor(user);
-  const { leveled } = store.addXP(`${WEB_UID_PREFIX}${sid}`, 12);
+  const { leveled } = store.addXP(`${WEB_UID_PREFIX}${sid}`, RT.flag("xpPerMessage"));
   const newStage = P.stageFor(user);
   const stageMsg = leveled ? stageUpMsg(user, oldStage, newStage) : null;
 
@@ -884,9 +889,47 @@ function startHealthServer() {
       '<div class="m">uptime ' + uptimeStr +
       (L.wsPing >= 0 ? ' \u00b7 ' + L.wsPing + 'ms' : '') +
       '</div>' +
+      '<div style="margin-top:20px"><a href="/panel" style="display:inline-block;' +
+      'padding:10px 20px;border-radius:12px;border:1px solid #4ade80;' +
+      'color:#86efac;text-decoration:none;font-size:13px;font-weight:700">' +
+      '\ud83c\udf9b\ufe0f Control Panel</a></div>' +
       '</div></body></html>'
     );
   };
+
+  // ══════════════════════════════════════════════════════
+  //  🎛️ CONTROL PANEL — /panel
+  //
+  //  Koi login nahi (user ki request). Sab kuch ek page se:
+  //  Discord + website dono control. Runtime settings yahan
+  //  se live badalti hain (lib/runtime.js).
+  // ══════════════════════════════════════════════════════
+  try {
+    RT.attach(store);
+    panelHandler = createPanelHandler({
+      config,
+      store,
+      client,
+      runtime: RT,
+      liveStatus,
+      W,
+      commands: () => webCommandList(),
+      clearCaches: () => {
+        rateBuckets.clear();
+        gifCooldown.clear();
+        sessions.clear();
+        webGifCooldown.clear();
+        try {
+          if (typeof global.__guessGame !== "undefined" && global.__guessGame) global.__guessGame.clear();
+        } catch (_) {}
+        return ["rate buckets", "gif cooldown", "roleplay sessions", "web gif cooldown", "guess games"];
+      },
+    });
+    console.log("🎛️ Panel ready → /panel");
+  } catch (e) {
+    console.error("⚠️ Panel init fail:", e.message);
+    panelHandler = null;
+  }
 
   const server = http.createServer(async (req, res) => {
     const url = (req.url || "/").split("?")[0];
@@ -898,12 +941,35 @@ function startHealthServer() {
     }
 
     // ══════════════════════════════════════════════════════
+    //  🎛️ PANEL — /panel aur uske saare sub-routes
+    // ══════════════════════════════════════════════════════
+    if (panelHandler && (url === "/panel" || url.startsWith("/panel/"))) {
+      try {
+        await panelHandler(req, res);
+      } catch (e) {
+        console.warn("panel error:", e?.message);
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "panel crash" }));
+        }
+      }
+      return;
+    }
+
+    // ══════════════════════════════════════════════════════
     //  API — Mechan se baat karne ke liye (website ka brain)
     // ══════════════════════════════════════════════════════
 
     // POST /api/chat  {message, sid?} → {sid, reply, media}
     if (url === "/api/chat" && req.method === "POST") {
       try {
+        // 🎛️ PANEL: website chat off?
+        if (!RT.flag("webChatEnabled")) {
+          return jsonReply(res, 503, {
+            error: RT.flag("maintenanceMsg") || "Website chat abhi band hai",
+            maintenance: true,
+          });
+        }
         const body = await readJsonBody(req);
         return await webChat(req, res, body);
       } catch (e) {
@@ -1019,7 +1085,7 @@ function startHealthServer() {
         const isNsfw = WEB_NSFW_ALLOWED && sess?.nsfw === true;
 
         // 🌍 REAL MODE (sirf website) — session mein persist
-        if (typeof body?.real === "boolean") sess.real = body.real === true;
+        if (typeof body?.real === "boolean") sess.real = RT.flag("webRealEnabled") ? body.real === true : false;
 
         // web user — Discord users se alag namespace
         const user = webUser(sid);
@@ -1053,8 +1119,10 @@ function startHealthServer() {
         if (!sid || !W.getSession(sid)) {
           return jsonReply(res, 400, { error: "session nahi mila — page refresh karo" });
         }
-        W.getSession(sid).real = body?.real === true;
-        return jsonReply(res, 200, { ok: true, real: W.getSession(sid).real });
+        // 🎛️ PANEL: real mode globally band hai to ON na ho
+        const want = body?.real === true && RT.flag("webRealEnabled");
+        W.getSession(sid).real = want;
+        return jsonReply(res, 200, { ok: true, real: want });
       } catch (e) {
         return jsonReply(res, 400, { error: "bad request" });
       }
@@ -2651,9 +2719,9 @@ async function handleUserMessage(message, { isDM, isMention }) {
 
   // ---------- stats / hearts / xp ----------
   user.stats.messages += 1;
-  grantHearts(user, 1);
+  grantHearts(user, RT.flag("heartsPerMessage"));
   const oldStage = P.stageFor(user);
-  const { leveled } = store.addXP(userId, 12);
+  const { leveled } = store.addXP(userId, RT.flag("xpPerMessage"));
   const newStage = P.stageFor(user);
   const stageMsg = leveled ? stageUpMsg(user, oldStage, newStage) : null;
   store.get().global.totalMessages += 1;
@@ -2839,7 +2907,19 @@ client.on("interactionCreate", async (interaction) => {
 
 async function handleCommand(interaction) {
   const channelId = interaction.channelId;
-  const isNsfw = isAdultAllowed(interaction.channel);
+
+  // 🎛️ PANEL GATE — bot off hai to sirf `/help` aur `/panel` ka zikr
+  if (!RT.flag("botEnabled")) {
+    // /help aur /panel ko bhi band karo — sirf maintenance message
+    return interaction.reply({
+      content: RT.flag("maintenanceMsg") || "🌸 Mechan thodi der rest kar rahi hai…",
+      ephemeral: true,
+    });
+  }
+
+  // 🎛️ NSFW global switch — panel se band kiya ja sakta hai
+  let isNsfw = isAdultAllowed(interaction.channel);
+  if (isNsfw && !RT.flag("nsfwEnabled")) isNsfw = false;
   const user = store.user(interaction.user.id, interaction.member?.displayName || interaction.user.username);
   let cmd = interaction.commandName;
 
@@ -4253,6 +4333,8 @@ async function handleCommand(interaction) {
 client.on("messageCreate", async (message) => {
   try {
     if (message.author.bot) return;
+    // 🎛️ PANEL: bot ya chat band? Kuch na karo.
+    if (!RT.flag("botEnabled") || !RT.flag("chatEnabled")) return;
     const isDM = message.channel.isDMBased?.() || false;
     const isMention = message.mentions.users.has(client.user.id);
     if (!isDM && !isMention) return;

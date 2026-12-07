@@ -1340,6 +1340,230 @@ Isse 🔞 button **gayab** ho jaata hai aur API `nsfwAllowed: false` bhejti hai.
 
 ---
 
+---
+
+## 🎛️ Admin Panel — `/panel` (bina login)
+
+Link: **`https://mechan.onrender.com/panel`**
+Ya website ke header mein 🎛️ button.
+
+> ✋ **Koi login/password nahi** — jaisa maanga. URL kholo, seedha panel.
+> `noindex` tag hai to Google mein nahi aayega.
+
+### Kyun password nahi — aur iska risk
+
+User ki request thi "login password ki kuch jrurt nhi". Toh panel khula hai.
+Iska matlab: **jisko bhi `/panel` ka link mile, wo sab kuch control kar sakta hai**
+— DM bhej sakta hai, settings badal sakta hai, users delete kar sakta hai.
+
+Agar kabhi band karna ho:
+```bash
+# Render → Environment
+PANEL_ENABLED=false     # poora panel off
+```
+
+Ya code mein `lib/webpanel.js` ke handler ki shuru mein ek check add karo.
+
+### 6 tabs
+
+| Tab | Kya milta hai |
+|---|---|
+| 📊 **Dashboard** | live stats + quick toggles |
+| 💬 **Discord** | servers, channels, DM, broadcast |
+| 👥 **Users** | list, search, edit, delete |
+| 🌐 **Website** | live web sessions + controls |
+| 🎛️ **Bot Control** | saari runtime settings |
+| 🧰 **Tools** | export, commands, cache |
+
+### 📊 Dashboard
+
+8 live stat cards (har 8 sec auto-refresh):
+
+| Card | Kya dikhata hai |
+|---|---|
+| Status | online/offline + bot tag |
+| Uptime | kitni der se chalu + WS ping |
+| Guilds | kitne servers |
+| Users | total + aaj active |
+| Messages | total messages + hearts |
+| Web Sessions | live sessions + real/nsfw count |
+| RAM | RSS + heap |
+| Node | version + env |
+
+Neeche **quick toggles** — ek click par on/off: bot, chat, website chat,
+NSFW, real mode.
+
+### 💬 Discord tab
+
+**Servers** — saare guilds (name, ID, members, channels).
+
+**Channel message** — server chuno → channel chuno → message likho → bhejo.
+Bot ki taraf se us channel mein chala jaata hai.
+
+**DM** — kisi bhi Discord user ID ko Mechan banke DM (image URL optional).
+
+**Broadcast** — saare Discord users ko ek saath. Rate limit ke liye 1.1 sec
+delay — 20 users ≈ 22 sec. Progress dikhta hai (`sent / failed / total`).
+
+### 👥 Users tab
+
+Saare users ek list mein — Discord + website dono (web walon par green `web`
+tag). Sort: messages / level / hearts / recent. Search naam ya ID se.
+
+Kisi user par click → **detail modal**:
+
+- Naam, Level, Hearts, XP, Streak, Outfit
+- Facts (ek line = ek fact) — Mechan ki memory
+- `isBf` toggle
+- 💾 Save / 🗑️ Delete
+
+Sab changes turant — user ka next message naye stats ke saath chalega.
+
+### 🌐 Website tab
+
+**3 stat cards** — live sessions, kitne real mode mein, kitne 18+ mein.
+
+**Controls** — website chat, real mode button, voice chat (on/off).
+
+**Live sessions** — har session: naam, short SID, kitne msgs, last seen.
+Har session par **🌍 real mode toggle** — us user ka real mode dur se on/off.
+
+### 🎛️ Bot Control tab
+
+**Saari settings live badalti hain — restart nahi chahiye.**
+
+| Group | Setting | Default | Range |
+|---|---|---|---|
+| Behaviour | botEnabled | on | — |
+| | chatEnabled | on | — |
+| | voiceEnabled | on | — |
+| | proactiveEnabled | on | — |
+| | nsfwEnabled | on | — |
+| Economy | xpPerMessage | 12 | 0–200 |
+| | heartsPerMessage | 1 | 0–100 |
+| | dailyHearts | 50 | 0–10000 |
+| Media | gifCooldownMin | 3 | 0–1440 |
+| | replyChance | 100% | 0–100 |
+| | proactiveChance | 12% | 0–100 |
+| LLM | temperature | null | 0–2 |
+| | maxTokens | null | 64–8000 |
+| | maintenanceMsg | — | 400 chars |
+
+Validation server-side hoti hai:
+- unknown key → reject
+- number nahi → reject
+- out of bounds → clamp (jaise XP 99999 → 200)
+- `"true"` string → boolean true
+
+**Reset defaults** button — sab wapas.
+
+### 🧰 Tools tab
+
+- **📥 Export JSON** — saare users + settings ka dump download
+- **📋 Commands** — kitne slash commands, category-wise
+- **🧹 Clear caches** — web sessions, cooldowns, guess games
+- **ℹ️ Info** — node, env, data dir, RAM, uptime
+
+### Runtime behaviour (`lib/runtime.js`)
+
+Settings `store.global.runtime` mein save hoti hain — restart ke baad bhi
+bani rehti hain. Defaults se merge hoti hain (purane store mein naye keys
+nahi hote — migration ki zaroorat nahi).
+
+Bot ke gates:
+
+```js
+// handleCommand
+if (!RT.flag("botEnabled")) return reply(maintenanceMsg);
+
+// messageCreate (Discord chat)
+if (!RT.flag("botEnabled") || !RT.flag("chatEnabled")) return;
+
+// NSFW global
+let isNsfw = isAdultAllowed(ch);
+if (isNsfw && !RT.flag("nsfwEnabled")) isNsfw = false;
+
+// XP / hearts (Discord + website dono)
+grantHearts(user, RT.flag("heartsPerMessage"));
+store.addXP(uid, RT.flag("xpPerMessage"));
+
+// GIF cooldown
+const cdMs = Math.max(0, RT.flag("gifCooldownMin")) * 60 * 1000;
+
+// website chat off → 503
+if (!RT.flag("webChatEnabled")) return jsonReply(res, 503, {...});
+
+// real mode globally off
+sess.real = RT.flag("webRealEnabled") ? body.real === true : false;
+```
+
+### API endpoints
+
+| Route | Method | Kaam |
+|---|---|---|
+| `/panel` | GET | panel page |
+| `/panel/api/stats` | GET | live stats |
+| `/panel/api/guilds` | GET | servers |
+| `/panel/api/channels/:gid` | GET | channels |
+| `/panel/api/users` | GET | list (`?q=` `?sort=` `?limit=`) |
+| `/panel/api/user/:id` | GET/POST/DELETE | detail / edit / delete |
+| `/panel/api/dm` | POST | DM bhejo |
+| `/panel/api/channelmsg` | POST | channel mein bhejo |
+| `/panel/api/broadcast` | POST | sabko bhejo |
+| `/panel/api/websessions` | GET | live web sessions |
+| `/panel/api/websession` | POST | real/nsfw toggle |
+| `/panel/api/runtime` | GET/POST | settings |
+| `/panel/api/runtime/reset` | POST | defaults |
+| `/panel/api/export` | GET | JSON download |
+| `/panel/api/commands` | GET | command list |
+| `/panel/api/clearcache` | POST | cache clear |
+
+### Tests
+
+`tests/webpanel.js` — **98 checks**:
+
+- Page: 200, no password field, no login, 6 tabs, noindex
+- Client JS: `vm.Script` parse, no `${` leak, no duplicate IDs, saare `el()`
+  refs exist
+- Stats: bot/data/mem/runtime blocks, node version, uptime
+- Runtime: 17 settings + 2 meta, defaults, patch, unknown key reject,
+  non-number reject, **bounds clamp** (XP 99999→200, replyChance -50→0,
+  temperature 5→2), null handling, `"true"`→bool, persist, reset
+- **Runtime ka asar**: web chat off → 503, real mode off → false,
+  xp field response
+- Users: list, detail, edit (7 fields), level clamp (999→100), 404,
+  delete
+- Web sessions: list, fields, real/nsfw control, 404
+- Tools: commands 171, export attachment + dump structure, clearcache
+- Edge: unknown api 404, unknown page 404, trailing slash, favicon 204
+- Integration: website header link, bot.js gates
+
+```
+node tests/webpanel.js
+→ PASS: 98   FAIL: 0
+```
+
+### Jo bug mile aur fix hue
+
+1. **`updatedAt`/`updatedBy` gayab** — `get()` schema filter unhe hata raha
+   tha (wo schema mein nahi hain). `META_KEYS` set add kiya.
+2. **Real mode gate bypass** — `/api/real` handler `webRealEnabled` check nahi
+   karta tha (sirf `/api/chat` mein tha). Ab dono jagah.
+3. **Test uid prefix** — `web:` vs `web_` (asli prefix `web_` hai).
+
+### Purana panel vs naya
+
+| | Purana (archived) | Naya |
+|---|---|---|
+| Login | password + cookie + 12h token | **koi nahi** |
+| Discord control | DM, broadcast | servers, channels, DM, broadcast |
+| Website control | ❌ | sessions, real mode, toggles |
+| Runtime settings | 10 (in-memory) | **17 (persisted)** |
+| User editing | 7 fields | 9 fields + delete |
+| Export | ❌ | ✅ JSON |
+| Cache clear | ❌ | ✅ |
+| Tests | 17 | **98** |
+
 ## 🐛 Bugs jo is feature ke saath mile aur fix hue
 
 ### 1. `L is not defined` — `/api/health` crash
