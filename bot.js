@@ -709,10 +709,20 @@ async function runWebCommand({ command, options = {}, user, isNsfw, channelId, r
       real: realMode,
       nsfw: !!isNsfw,
     });
+    // Embed wale replies (jaise /help) — title + description bhi capture
+    // karo, warna panel mein sirf "(embed)" dikhta tha.
+    let snapText = snap.content || "";
+    if (!snapText && Array.isArray(snap.embeds) && snap.embeds.length) {
+      const e = snap.embeds[0];
+      snapText = [e.title, e.description].filter(Boolean).join("\n").slice(0, 1500);
+      if (snap.embeds.length > 1) snapText += `\n… +${snap.embeds.length - 1} aur embed`;
+    }
+    if (!snapText) snapText = "(khaali reply)";
+
     TX.record({
       sid: txSid,
       role: "assistant",
-      text: snap.content || "(embed)",
+      text: snapText,
       media: snap.files && snap.files.length ? snap.files : null,
       real: realMode,
       nsfw: !!isNsfw,

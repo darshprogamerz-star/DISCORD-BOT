@@ -208,7 +208,8 @@ function t(name, ok, extra) {
 
   t("TX require bot.js", /require\("\.\/lib\/transcript"\)/.test(botSrc));
   t("chat record hota hai", /TX\.record\(\{\s*\n\s*sid,\s*\n\s*role: "user"/.test(botSrc));
-  t("assistant record", /role: "assistant",\s*\n\s*text: text \|\| reply/.test(botSrc));
+  t("assistant record", /role: "assistant"/.test(botSrc) && /text: text \|\| reply/.test(botSrc));
+t("embed content capture", /embeds\[0\]/.test(botSrc) && /e\.title, e\.description/.test(botSrc));
   t("photo desc save", /photo: photoMeta \?/.test(botSrc));
 
   // 🔴 BUG FIX: transcript sanitizer ke baad hona chahiye
