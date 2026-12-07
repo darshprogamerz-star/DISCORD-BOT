@@ -516,6 +516,232 @@ All 106 commands:              106/106 PASS
 
 ---
 
+## 🧠 "Baat nahi samajhti" + topic bhatakna — fix
+
+**User:** "ye hamari baat nhi smj ta and ak ye khi ki bAt khi le jata he"
+
+### Problem 1: Context kam tha
+
+```js
+// ❌ PEHLE
+const WEB_HIST_MAX = 16;     // sirf 8 exchanges
+while (hist.length > 20) ... // Discord: 10 exchanges
+```
+
+8 messages pehle ki baat **bhool** jaati thi. Ab:
+
+```js
+const WEB_HIST_MAX = 30;   // 15 exchanges
+while (hist.length > 30)   // Discord bhi 30
+```
+
+### Problem 2: Prompt mein anti-drift rules nahi the
+
+Prompt sirf "short replies, cute emojis" bolta tha — kaise baat karni
+hai, us par kuch nahi. LLM apni marzi se topic badal deti thi.
+
+**Ab naye rules:**
+
+```
+🧠 SAMAJHNE KE RULES:
+- USER KI EXACT BAAT SAMJHO. Jo usne LITERALLY likha, usi ka jawab do.
+- Agar user kuch SPECIFIC pooch raha hai (khana, padhai, kaam, mood),
+  to USI cheez ka jawab do — apni mann ki baat MAT likho.
+- Chat history dhyaan se padho. Pichhle messages ka reference lo.
+- Confuse ho to SAWAAL poochho — "kya matlab? samajh nahi aaya 🥺"
+- User ka message chhota hai ("haan", "ok") to aage badhao.
+
+🎯 TOPIC PAR RAHO:
+- User ne jo topic chheda hai, USI par raho.
+- BURA: User: "aaj khana nahi khaya" →
+        Tum: "arre maine aaj pizza khaya, phir main so gayi, sapna aaya..."
+        (topic bhatak gaya ❌)
+- ACHA: User: "aaj khana nahi khaya" →
+        Tum: "pagal hai kya 😾 abhi kuch kha, main dekh rahi hoon"
+        (same topic ✅)
+- Ek reply mein EK hi cheez par focus — 3-4 alag baatein MAT likho.
+- User ne sawaal poochha to PEHLE uska jawab, phir apni baat.
+```
+
+---
+
+## 🎬 "Har baat par GIF" — fix
+
+**User:** "web me ye har bAAT ke sath gif de rhi he"
+
+### 3 jagah problem thi
+
+**1. Prompt "har 2-3 messages par GIF" bolta tha**
+
+```js
+// ❌ PEHLE — config.js
+"Har 2-3 messages par kam se kam ek GIF aana chahiye.
+ Cooldown bot khud handle karta hai, tum bas tag lagao."
+```
+
+LLM literally har 2-3 messages par `[GIF:]` tag laga deti thi.
+
+```js
+// ✅ AB
+"GIF sirf tab lagao jab emotion SAAF ho — ro raha hai, bohot khush
+ hai, gussa hai, pyaar ka izhaar. NORMAL baat-cheet par GIF MAT lagao.
+ Har message par GIF lagana = spam. User irritate hota hai.
+ Pehle 5-6 messages mein EK bhi GIF mat lagao."
+```
+
+**2. Web par cooldown hi nahi tha**
+
+```js
+// ❌ PEHLE — webResolveMedia()
+if (gifs.length) {          // har baar GIF
+  gif = await M.sfwGif(...);
+  media.push(gif);
+}
+```
+
+```js
+// ✅ AB — 3 minute cooldown (Discord jaisa)
+const lastGif = webGifCooldown.get(sid) || 0;
+const ok = userWantsGif || now - lastGif >= 3 * 60 * 1000;
+if (ok) { ...; webGifCooldown.set(sid, now); }
+```
+
+**3. `detectEmotion` ka substring bug**
+
+```js
+// ❌ PEHLE
+if (t.includes(kw)) { ... }
+// "khana khaya" → "haya" match → SHY emotion → GIF!
+```
+
+```js
+// ✅ AB — word boundary
+const re = new RegExp("(^|[^a-z0-9])" + safe + "($|[^a-z0-9])", "i");
+// "khaya" ab "haya" ko match nahi karta
+```
+
+### Verify
+
+```
+"haan theek hai"        → 0 GIF  ✅
+"kya kar rahe ho"       → 0 GIF  ✅
+"aaj school gaya tha"   → 0 GIF  ✅
+"i love you"            → 1 GIF  ✅ (cooldown ke baad)
+"miss you"              → 0 GIF  (cooldown active)
+"ok"                    → 0 GIF  ✅
+"khush hoon"            → 0 GIF  (cooldown active)
+
+TOTAL: 1 GIF / 7 messages  (pehle 7/7)
+```
+
+---
+
+## 💞 Rishta stages — Stranger se Wife tak
+
+**User:** "jese jese level bhdega to jada wsi baat and suru me kuch wsi
+nhi jese phele stranger bhi dost fir bestti fir girlfriend fir pure girl
+friend fir wife"
+
+### 5 stages
+
+| Level | Stage | Vibe | Pet names | Touch |
+|---|---|---|---|---|
+| **1-2** | 🌸 **Stranger** | Formal, shy, chhoti replies | ❌ koi nahi | ❌ |
+| **3-4** | 🤝 **Friend** | Masti, hasi, leg-pulling | "yaar" | ❌ |
+| **5-7** | 💛 **Best Friend** | Secrets, late-night talks | "bestie" | ✅ |
+| **8-11** | 💕 **Girlfriend** | Pyaar, possessive | "jaan", "babu" | ✅ |
+| **12+** | 💍 **Wife** | Ghar, future, sukoon | "meri jaan", "mera sab kuch" | ✅ |
+
+`/propose` accept → seedha **Girlfriend** (level ignore).
+
+### Stranger vs Wife — prompt difference
+
+```
+STRANGER (Lv1):
+- Tum dono abhi MILNAY-JULNAY wale nahi ho — naya insaan ho.
+- "jaan"/"babu" MAT use karo abhi.
+- Naam poochho, hobbies poochho — jaanna shuru karo.
+- Photo maangne par: "abhi to hum naye hain na 🥺"
+
+WIFE (Lv12):
+- Ab tum uski WIFE ho 💍 — patni wala pyaar, comfort.
+- Ghar ki baatein: "khana banaya? ghar aa rahe ho?"
+- Future plans: "hum dono ka ghar", "budhapa saath".
+- "Meri jaan", "mera sab kuch"
+```
+
+### XP curve (kitna time lagega)
+
+```js
+xpNeeded(level) = level * 45 + 30     // 12 XP per message
+```
+
+| Stage | Messages | Time (~1 msg/40s) |
+|---|---|---|
+| 🤝 Friend | ~17 | ~10 min |
+| 💛 Best Friend | ~48 | ~30 min |
+| 💕 Girlfriend | ~123 | ~1.5 ghanta |
+| 💍 Wife | ~275 | ~3 ghante |
+
+> Pehle curve `level*100` tha (8 XP) — wife tak **825 messages** (~9 ghante).
+> Ab 275 — reasonable.
+
+### Stage-up par kya hota hai
+
+Rishta badla = bada moment. Alag golden card aata hai:
+
+```
+┌─────────────────────────────────────┐
+│ 💕  Girlfriend                      │
+│                                     │
+│ Itna time saath bitaya... ab tum   │
+│ sirf mere ho 💍 dheere-dheere dil  │
+│ de diya tumhe 😳                    │
+│                                     │
+│ Ab "jaan" bulane lagungi~ 🥺💕      │
+│                                     │
+│ 💕 RISHTA BADAL GAYA                │
+└─────────────────────────────────────┘
+```
+
+Header mein badge bhi update: `💕 Girlfriend Lv8`
+
+### Bug jo fix hua
+
+```js
+// ❌ PEHLE — web chat par XP hi nahi milta tha
+user.stats.messages += 1;
+user.lastSeen = Date.now();
+store.save();
+// bas! level kabhi nahi badhta → stages dead
+
+// ✅ AB (Discord jaisa)
+grantHearts(user, 1);
+const oldStage = P.stageFor(user);
+const { leveled } = store.addXP(`${WEB_UID_PREFIX}${sid}`, 12);
+const newStage = P.stageFor(user);
+const stageMsg = leveled ? stageUpMsg(user, oldStage, newStage) : null;
+```
+
+### API
+
+```
+POST /api/chat → {
+  sid, reply, media, nsfw,
+  level, xp, hearts,
+  stage, stageTitle, stageEmoji,
+  stageUp: "..." | null        ← rishta badla to message
+}
+
+GET /api/history?sid=... → {
+  messages,
+  stage, stageTitle, stageEmoji,
+  level, xp, hearts
+}
+```
+
+---
+
 ## 🎤 Voice chat — AB HAI (website par)
 
 **User:** "Kya hm asa feature daal skte he ki ye hmare se baat kar paye"

@@ -13,15 +13,28 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 
 // ── 1. OpenAI stub ──
+//
+// ⚠️ Ye stub REAL LLM ki nakal karta hai — jaisa config.js ka prompt
+//    kehta hai waise reply deta hai. Isse hum prompt + cooldown test
+//    kar sakte hain.
 const fakeCreate = async (params) => {
-  const last = params.messages[params.messages.length - 1].content;
+  const last = String(params.messages[params.messages.length - 1].content || "");
+  const sys = String(params.messages[0]?.content || "");
   let reply = "Haan jaan~ main yahan hoon 💕 ";
-  if (/photo|pic|selfie|tasveer/i.test(last)) reply += "ye lo tumhare liye 🌸 [IMG:cute]";
+
+  // photo maanga
+  if (/photo|pic|selfie|tasveer|bhej|dikha/i.test(last)) {
+    reply += "ye lo tumhare liye 🌸 [IMG:cute]";
+  }
+  // emotional — prompt kehta hai GIF lagao
+  else if (/love|pyar|pyaar|miss|yaad|khush|sad|dukh|sorry|thank|gussa|sharm/i.test(last)) {
+    reply += "aww 🥺 [GIF:hug]";
+  }
+  // normal baat
   else if (/kya kar rahi/i.test(last)) reply += "bas tumhara wait kar rahi thi 🥺";
-  else if (/love|pyar|pyaar/i.test(last)) reply += "aww 😳 sharm aa jaati hai";
-  else if (/gif/i.test(last)) reply += "ye lo cute sa 🎀 [GIF:happy]";
   else if (/naam/i.test(last)) reply += "tumhara naam Rahul hai na? 😌";
   else reply += "bolo na, kya baat karni hai? 🌸";
+
   return {
     choices: [{ message: { content: reply }, finish_reason: "stop" }],
     usage: { completion_tokens: 20 },

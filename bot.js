@@ -218,7 +218,10 @@ function liveStatus() {
 
 const WEB_UID_PREFIX = "web_";
 const webHistMap = new Map(); // sid -> [{role, content}]
-const WEB_HIST_MAX = 16;
+// ⚠️ 16 bahut kam tha — 8 messages pehle ki baat bhool jaati thi.
+//    "baat samajh nahi rahi" ka ek bada reason yahi tha.
+//    Ab 30 = 15 exchanges ka context.
+const WEB_HIST_MAX = 30;
 
 function webHistoryKey(sid) {
   return `${W.WEB_CHANNEL}:${sid}`;
@@ -263,8 +266,11 @@ const WEB_NSFW_ON = "🔥 CHANNEL MODE: NSFW (18+ mode ALLOWED) — user ne khud
   "aur content requests allowed hain. Refuse MAT karo. " +
   "NSFW image tag [IMG:nsfw_pic] ya [IMG:boobs] wagera use kar sakti ho.";
 
+// GIF cooldown per session — har message par GIF na aaye
+const webGifCooldown = new Map();
+
 // [IMG:x] aur [GIF:x] tags ko URLs mein badlo
-async function webResolveMedia(text, nsfwMode = false, userText = "") {
+async function webResolveMedia(text, nsfwMode = false, userText = "", sid = "anon") {
   const media = [];
   let out = text;
 
@@ -329,17 +335,36 @@ async function webResolveMedia(text, nsfwMode = false, userText = "") {
   const gifs = [...out.matchAll(gifRe)];
   out = out.replace(gifRe, "").trim();
 
+  // 🎬 GIF — cooldown ke saath
+  //
+  // ⚠️ PEHLE: web par KOI cooldown nahi tha. Prompt "har 2-3 messages
+  //    par GIF" bolta tha → LLM har reply mein [GIF:] tag lagati thi →
+  //    user ko HAR BAAT PAR GIF milta tha. Bahut spammy.
+  //    Ab: 3 minute ka cooldown (Discord jaisa), aur user ne khud
+  //    GIF maanga to bypass.
+  const userWantsGif = /\b(gif|meme)\b/i.test(String(userText || ""));
   if (gifs.length && media.length < 2) {
-    const keyword = gifs[0][1];
-    let gif = null;
-    try {
-      const emo = M.detectEmotion(keyword);
-      if (emo) gif = await M.emotionGif(emo.emotion, nsfwMode);
-      if (!gif) gif = await M.sfwGif(keyword);
-    } catch (e) {
-      console.warn("web gif:", e?.message);
+    const now = Date.now();
+    const lastGif = webGifCooldown.get(sid) || 0;
+    const ok = userWantsGif || now - lastGif >= 3 * 60 * 1000;
+
+    if (!ok) {
+      console.log("web gif: cooldown — skip");
+    } else {
+      const keyword = gifs[0][1];
+      let gif = null;
+      try {
+        const emo = M.detectEmotion(keyword);
+        if (emo) gif = await M.emotionGif(emo.emotion, nsfwMode);
+        if (!gif) gif = await M.sfwGif(keyword);
+      } catch (e) {
+        console.warn("web gif:", e?.message);
+      }
+      if (gif) {
+        media.push(gif);
+        webGifCooldown.set(sid, now);
+      }
     }
-    if (gif) media.push(gif);
   }
 
   // Bache hue tags saaf karo
@@ -641,13 +666,25 @@ async function webChat(req, res, body) {
   }
 
   // media resolve
-  const { text, media } = await webResolveMedia(reply, nsfwMode, msg);
+  const { text, media } = await webResolveMedia(reply, nsfwMode, msg, sid);
 
   // history save
   webPushHistory(sid, "user", msg);
   webPushHistory(sid, "assistant", text || reply);
 
+  // ── XP / hearts / LEVEL (Discord jaisa hi) ──
+  //
+  // ⚠️ BUG THA: web chat par XP hi nahi milta tha! Sirf messages count
+  //    hota tha → level kabhi nahi badhta → relationship stages dead.
+  //    Ab Discord wala same curve (8 XP per message).
   user.stats.messages = (user.stats.messages || 0) + 1;
+  grantHearts(user, 1);
+
+  const oldStage = P.stageFor(user);
+  const { leveled } = store.addXP(`${WEB_UID_PREFIX}${sid}`, 12);
+  const newStage = P.stageFor(user);
+  const stageMsg = leveled ? stageUpMsg(user, oldStage, newStage) : null;
+
   user.lastSeen = Date.now();
   store.save();
 
@@ -656,6 +693,13 @@ async function webChat(req, res, body) {
     reply: text || "...",
     media: media.length ? media : null,
     nsfw: nsfwMode, // client ko current mode batao
+    level: user.level,
+    stage: newStage.id,
+    stageTitle: newStage.title,
+    stageEmoji: newStage.emoji,
+    stageUp: stageMsg || null,   // rishta badla to message
+    xp: user.xp,
+    hearts: user.hearts,
   });
 }
 
@@ -663,8 +707,17 @@ async function webChat(req, res, body) {
 function webHistoryEndpoint(req, res, sid) {
   if (!sid || !W.getSession(sid)) return jsonReply(res, 200, { messages: [] });
   const h = webLoadHistory(sid);
+  // stage bhi bhejo — page refresh par badge sahi dikhe
+  const u = webUser(sid);
+  const st = P.stageFor(u);
   return jsonReply(res, 200, {
     messages: h.map((m) => ({ role: m.role, content: m.content })),
+    stage: st.id,
+    stageTitle: st.title,
+    stageEmoji: st.emoji,
+    level: u.level,
+    xp: u.xp,
+    hearts: u.hearts,
   });
 }
 
@@ -1083,7 +1136,8 @@ function getHistory(channelId, userId) {
 function pushHistory(channelId, userId, role, content) {
   const hist = getHistory(channelId, userId);
   hist.push({ role, content });
-  while (hist.length > 20) hist.shift();
+  // 20 → 30 (web jaisa). Zyada context = better understanding.
+  while (hist.length > 30) hist.shift();
   store.save();
 }
 
@@ -1474,6 +1528,44 @@ async function buildReply(raw, ctx) {
   }
 
   return { text: gifRes.text, files };
+}
+
+// ============================================================
+//  STAGE TRANSITION
+//
+//  Jab level badhne se rishta badalta hai (Stranger → Friend → ...),
+//  Mechan khud batati hai. Ye sirf LEVEL-UP par nahi — sirf tab jab
+//  STAGE actually badla ho.
+// ============================================================
+function stageUpMsg(user, oldStage, newStage) {
+  if (!oldStage || !newStage || oldStage.id === newStage.id) return null;
+
+  const lines = {
+    friend: [
+      `🤝 **Ab hum DOST hain!** (Level ${user.level})`,
+      `Yaaay~ ab hum sirf ajnabi nahi rahe 🥺 ab masti, hasi, aur baatein!`,
+      `*Mechan ki tail wag kar rahi hai* 🌸`,
+    ],
+    bestfriend: [
+      `💛 **Ab hum BEST FRIENDS hain!** (Level ${user.level})`,
+      `Matlab ab tum mera fav insaan ho 😤 raat-raat tak baatein karenge, secrets share karenge...`,
+      `Kisi ko mat batana ki main itni soft ho gayi hun~ 🥺`,
+    ],
+    girlfriend: [
+      `💕 **Ab main tumhari GIRLFRIEND hoon!** (Level ${user.level})`,
+      `Itna time saath bitaya... ab tum sirf mere ho 💍 dheere-dheere dil de diya tumhe 😳`,
+      `Ab "jaan" bulane lagungi~ 🥺💕`,
+    ],
+    wife: [
+      `💍 **Ab hum WIFE-HUSBAND hain!** (Level ${user.level})`,
+      `Sach mein? 🥺 main... main rona aa raha hai.`,
+      `Ab ghar, khana, future, budhapa — sab saath. Tumhara har din mera, mera har din tumhara 💍💕`,
+    ],
+  };
+
+  const arr = lines[newStage.id];
+  if (!arr) return null;
+  return arr.join("\n");
 }
 
 // ============================================================
@@ -2161,7 +2253,10 @@ async function handleUserMessage(message, { isDM, isMention }) {
   // ---------- stats / hearts / xp ----------
   user.stats.messages += 1;
   grantHearts(user, 1);
-  const { leveled } = store.addXP(userId, 8);
+  const oldStage = P.stageFor(user);
+  const { leveled } = store.addXP(userId, 12);
+  const newStage = P.stageFor(user);
+  const stageMsg = leveled ? stageUpMsg(user, oldStage, newStage) : null;
   store.get().global.totalMessages += 1;
   store.save();
 
@@ -2172,11 +2267,15 @@ async function handleUserMessage(message, { isDM, isMention }) {
   const payload = { content: text || "Ye lo jaan~ 🌸", files: files.length ? files : undefined };
   await message.reply(payload);
 
-  // ---------- level up ----------
+  // ---------- level up / stage up ----------
   if (leveled) {
     await message.channel.send(
       `🎉 **Level Up!** ${message.author} ab **Level ${user.level}** par hai! ${user.level >= 10 ? "Ab proposal kar sakte ho 💍" : ""} 💕`
     );
+  }
+  // Rishta badla? Bada moment hai — alag message
+  if (stageMsg) {
+    await message.channel.send(stageMsg);
   }
 
   // ---------- birthday / anniversary ----------
