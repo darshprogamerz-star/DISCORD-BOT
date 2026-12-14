@@ -120,6 +120,24 @@ async function waitUp(maxMs = 30000) {
   t("media null jab photo nahi", j4.media === null, JSON.stringify(j4.media));
   const sid = j4.sid;
 
+  // ── Session isolation: same public IP must not merge visitors ──
+  console.log("\n── Session isolation ──");
+  const independentA = await fetch(B + "/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "visitor A" }),
+  });
+  const independentB = await fetch(B + "/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "visitor B" }),
+  });
+  const independentAj = await independentA.json();
+  const independentBj = await independentB.json();
+  t("missing sid creates a session", typeof independentAj.sid === "string" && independentAj.sid.length > 10);
+  t("same IP gets independent sessions", independentAj.sid !== independentBj.sid,
+    independentAj.sid === independentBj.sid ? "sessions were shared" : "isolated");
+
   // ── 5. photo ──
   console.log("\n── Photo request → media ──");
   const r5 = await fetch(B + "/api/chat", {

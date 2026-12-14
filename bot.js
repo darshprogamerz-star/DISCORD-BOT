@@ -767,25 +767,14 @@ async function webChat(req, res, body) {
 
   if (!msg) return jsonReply(res, 400, { error: "message khaali hai" });
 
-  // session
-  //
-  // ⚠️ BUG THA: bina sid aaye har request par NAYA session banta tha.
-  //    Isse (a) rate limit bypass (naya bucket har baar),
-  //          (b) sessions Map mein ghost entries → 512MB Render par leak.
-  //    Ab pehle IP ke liye purana session dhoondo (10 min window).
-  let sid = body?.sid;
+  // Session identity must be browser-specific. IP addresses are shared
+  // by households, schools and mobile carriers, so never use an IP to
+  // recover another visitor's conversation.
+  let sid = typeof body?.sid === "string" ? body.sid : "";
   let sess = sid ? W.getSession(sid) : null;
   if (!sess) {
-    const ip = clientIp(req);
-    const cached = W.ipSession ? W.ipSession(ip) : null;
-    if (cached && W.getSession(cached)) {
-      sid = cached;
-      sess = W.getSession(sid);
-    } else {
-      sid = W.createSession(null);
-      sess = W.getSession(sid);
-      if (W.setIpSession) W.setIpSession(ip, sid);
-    }
+    sid = W.createSession(null);
+    sess = W.getSession(sid);
   }
 
   // rate limit (session + IP dono)
@@ -1236,20 +1225,14 @@ function startHealthServer() {
         const known = webCommandList().some((c) => c.name === cmdName);
         if (!known) return jsonReply(res, 404, { error: `command "/${cmdName}" exist nahi karta` });
 
-        // session (same as chat — IP reuse, ghost sessions nahi)
-        let sid = body?.sid;
+        // Keep command sessions isolated exactly like normal web chat.
+        // A missing/expired sid starts a fresh visitor session; IP is
+        // used only by rate limiting, never as conversation identity.
+        let sid = typeof body?.sid === "string" ? body.sid : "";
         let sess = sid ? W.getSession(sid) : null;
         if (!sess) {
-          const ip = clientIp(req);
-          const cached = W.ipSession ? W.ipSession(ip) : null;
-          if (cached && W.getSession(cached)) {
-            sid = cached;
-            sess = W.getSession(sid);
-          } else {
-            sid = W.createSession(null);
-            sess = W.getSession(sid);
-            if (W.setIpSession) W.setIpSession(ip, sid);
-          }
+          sid = W.createSession(null);
+          sess = W.getSession(sid);
         }
 
         // rate limit — commands ka apna bucket (chat se alag)
