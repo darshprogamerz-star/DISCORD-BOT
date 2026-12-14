@@ -96,6 +96,27 @@ const del = async (p) => {
   t("panel without credentials → 401", denied.status === 401, denied.status);
   t("basic auth challenge present", /Basic/.test(denied.headers.get("www-authenticate") || ""));
 
+  const foreignOrigin = await rawFetch(B + "/panel/api/runtime", {
+    method: "POST",
+    headers: { authorization: panelAuth, "content-type": "application/json", origin: "https://evil.example" },
+    body: "{}",
+  });
+  t("cross-origin panel mutation → 403", foreignOrigin.status === 403, foreignOrigin.status);
+
+  const sameOrigin = await rawFetch(B + "/panel/api/runtime", {
+    method: "POST",
+    headers: { authorization: panelAuth, "content-type": "application/json", origin: B },
+    body: "{}",
+  });
+  t("same-origin panel mutation allowed", sameOrigin.status === 200, sameOrigin.status);
+
+  const foreignReferer = await rawFetch(B + "/panel/api/runtime", {
+    method: "POST",
+    headers: { authorization: panelAuth, "content-type": "application/json", referer: "https://evil.example/attack" },
+    body: "{}",
+  });
+  t("foreign Referer panel mutation → 403", foreignReferer.status === 403, foreignReferer.status);
+
   const pageRes = await fetch(B + "/panel");
   const html = await pageRes.text();
 
