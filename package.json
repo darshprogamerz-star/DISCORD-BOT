@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node bot.js",
     "dev": "node --watch bot.js",
-    "test": "node tests/panel-auth.js && node tests/store-persistence.js && node tests/webpanel.js && node tests/webchat-e2e.js"
+    "test": "node --check public/face-chat.js && node tests/panel-auth.js && node tests/store-persistence.js && node tests/webpanel.js && node tests/webchat-e2e.js"
   },
   "engines": {
     "node": ">=20 <24"
