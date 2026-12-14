@@ -91,6 +91,8 @@ const del = async (p) => {
   // ══════════════════════════════════════════════
   console.log("\n── PAGE ──");
   const denied = await rawFetch(B + "/panel");
+  const deniedApi = await rawFetch(B + "/panel/api/stats");
+  t("panel API without credentials → 401", deniedApi.status === 401, deniedApi.status);
   t("panel without credentials → 401", denied.status === 401, denied.status);
   t("basic auth challenge present", /Basic/.test(denied.headers.get("www-authenticate") || ""));
 
