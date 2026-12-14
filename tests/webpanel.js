@@ -1,9 +1,9 @@
 // ============================================================
 //  tests/webpanel.js
-//  🎛️ Admin panel — /panel (bina login)
+//  🎛️ Admin panel — /panel (Basic auth)
 //
 //  Verify karta hai:
-//    1. Page load — koi login/password nahi
+//    1. Page load — authenticated access only
 //    2. Client JS parse hoti hai (vm.Script) + no ${ leaks
 //    3. Saare API endpoints
 //    4. Runtime settings — patch, validation, bounds, reset, persist
@@ -21,6 +21,8 @@ process.env.DATA_DIR = "/tmp/md-panel-test";
 process.env.DISCORD_TOKEN = "x".repeat(80);
 process.env.LLM_API_KEY = "fake";
 process.env.STUB_MEDIA = "1";
+process.env.PANEL_USERNAME = "test-admin";
+process.env.PANEL_PASSWORD = "test-panel-password";
 process.env.WEBCHAT_RATE_LIMIT = "999";
 process.env.WEBCHAT_IP_RATE_LIMIT = "999";
 process.env.WEBCHAT_CMD_RATE_LIMIT = "999";
@@ -29,6 +31,17 @@ process.env.WEBCHAT_CMD_IP_RATE_LIMIT = "999";
 require(require("path").join(__dirname, "_stub-bot.js"));
 
 const B = "http://127.0.0.1:8969";
+const rawFetch = global.fetch.bind(global);
+const panelAuth = "Basic " + Buffer.from("test-admin:test-panel-password").toString("base64");
+global.fetch = (url, options = {}) => {
+  const target = typeof url === "string" ? url : url.url;
+  if (String(target).startsWith(B + "/panel")) {
+    const headers = new Headers(options.headers || {});
+    if (!headers.has("authorization")) headers.set("authorization", panelAuth);
+    options = { ...options, headers };
+  }
+  return rawFetch(url, options);
+};
 let P = 0;
 let F = 0;
 const t = (n, c, x) => {
@@ -77,6 +90,10 @@ const del = async (p) => {
   //  1. PAGE
   // ══════════════════════════════════════════════
   console.log("\n── PAGE ──");
+  const denied = await rawFetch(B + "/panel");
+  t("panel without credentials → 401", denied.status === 401, denied.status);
+  t("basic auth challenge present", /Basic/.test(denied.headers.get("www-authenticate") || ""));
+
   const pageRes = await fetch(B + "/panel");
   const html = await pageRes.text();
 
