@@ -54,3 +54,6 @@ For durable live data on Render, use a persistent disk if available on the chose
 ## 6. Rollback
 
 Keep the previous Render service and its disk/backup until the replacement is verified. If deployment fails, route users back to the previous service and inspect logs before retrying. Never delete the only copy of the data during migration.
+
+
+Last reviewed: automated regression workflow is defined in `.github/workflows/ci.yml`.
