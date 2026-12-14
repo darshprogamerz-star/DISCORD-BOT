@@ -10,7 +10,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    branch: main
+    branch: mechan/ultimate-upgrade
     buildCommand: npm install --omit=dev
     startCommand: node bot.js
     autoDeploy: true
@@ -21,6 +21,12 @@ services:
       - key: DISCORD_TOKEN
         sync: false
       - key: LLM_API_KEY
+        sync: false
+
+      # --- Admin panel authentication (required to unlock /panel) ---
+      - key: PANEL_USERNAME
+        value: admin
+      - key: PANEL_PASSWORD
         sync: false
 
       # --- LLM settings (defaults already code mein hain, yahan override ke liye) ---
