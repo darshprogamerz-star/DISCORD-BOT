@@ -91,7 +91,9 @@ async function waitUp(maxMs = 30000) {
   const faceJs = await faceAsset.text();
   t("face chat asset → 200 JS", faceAsset.status === 200 && (faceAsset.headers.get("content-type") || "").includes("javascript"));
   t("face chat asset contains accessible dialog", faceJs.includes('aria-label="Mechan face chat"'));
-  t("face chat uses existing avatar artwork", faceJs.includes("mechan-waifu.png"));
+  t("face chat reads the same profile art CSS variable", faceJs.includes('--waifu-art') && faceJs.includes('getComputedStyle(document.documentElement)'));
+  t("face chat includes layered 3D depth", faceJs.includes('face-depth back') && faceJs.includes('perspective:1000px'));
+  t("face chat supports pointer parallax", faceJs.includes('pointermove', faceJs.indexOf('function tilt')));
   t("face chat quick actions wired", faceJs.includes('send.click()'));
 
   // ── 2. Any path = same page ──
