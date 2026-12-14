@@ -1,0 +1,61 @@
+# ============================================================
+#  Mechan 💕 — Render Blueprint (ek click deploy)
+#  Render Dashboard → New → Blueprint → repo select karo
+#  Secrets (sync: false) deploy ke waqt puchhe jaayenge
+# ============================================================
+
+services:
+  - type: web
+    name: mechan-discord-bot
+    runtime: node
+    plan: free
+    region: singapore
+    branch: mechan/ultimate-upgrade
+    buildCommand: npm install --omit=dev
+    startCommand: node bot.js
+    autoDeploy: true
+    # "/" — bas yahi ek URL hai. Har path par wahi page aata hai.
+    healthCheckPath: /
+    envVars:
+      # --- Zaroori secrets (deploy ke waqt Render puchhega) ---
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+
+      # --- Admin panel authentication (required to unlock /panel) ---
+      - key: PANEL_USERNAME
+        value: admin
+      - key: PANEL_PASSWORD
+        sync: false
+
+      # --- LLM settings (defaults already code mein hain, yahan override ke liye) ---
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+
+      # --- Media / AI (optional, free) ---
+      # - key: HORDE_API_KEY      # aihorde.net/register (free)
+      # - key: CLOUDFLARE_ACCOUNT_ID
+      # - key: CLOUDFLARE_API_TOKEN
+      # - key: KLIPY_API_KEY
+      # - key: GIPHY_API_KEY
+
+      # --- 18+ channel settings ---
+      - key: NSFW_CHANNEL_NAMES
+        value: 18plus
+      - key: NSFW_CHANNEL_IDS
+        value: ""
+
+      # --- WEB CHAT (same link par website) ---
+      # Koi password nahi, koi login nahi. Link kholo → baat karo.
+      # Discord fail hone par bhi website chalti rahegi.
+      - key: WEBCHAT_ENABLED
+        value: "true"
+      # Per-session messages per minute (spam se bachne ke liye)
+      - key: WEBCHAT_RATE_LIMIT
+        value: "12"
+      # 18+ mode website par (user khud toggle karta hai, default allowed)
+      - key: WEBCHAT_NSFW
+        value: "true"
