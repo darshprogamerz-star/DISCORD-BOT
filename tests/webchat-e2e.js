@@ -86,6 +86,14 @@ async function waitUp(maxMs = 30000) {
   // UI assets have grown over time; keep a generous regression ceiling.
   t("under 70KB", html.length < 70000, html.length + " bytes");
 
+  // ── Face chat asset — same-origin, first-party JS (no CDN) ──
+  const faceAsset = await fetch(B + "/face-chat.js");
+  const faceJs = await faceAsset.text();
+  t("face chat asset → 200 JS", faceAsset.status === 200 && (faceAsset.headers.get("content-type") || "").includes("javascript"));
+  t("face chat asset contains accessible dialog", faceJs.includes('aria-label="Mechan face chat"'));
+  t("face chat uses existing avatar artwork", faceJs.includes("mechan-waifu.png"));
+  t("face chat quick actions wired", faceJs.includes('send.click()'));
+
   // ── 2. Any path = same page ──
   console.log("\n── Any path → same chat page ──");
   for (const p of ["/ping", "/healthz", "/mem", "/random-thing"]) {

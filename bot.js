@@ -1103,6 +1103,23 @@ function startHealthServer() {
   const server = http.createServer(async (req, res) => {
     const url = (req.url || "/").split("?")[0];
 
+    // Small first-party UI asset for the optional animated face panel.
+    if (url === "/face-chat.js" && req.method === "GET") {
+      try {
+        const asset = fs.readFileSync(require("path").join(__dirname, "public", "face-chat.js"), "utf8");
+        res.writeHead(200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(asset);
+      } catch (e) {
+        console.warn("face chat asset:", e?.message);
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end("Not found");
+      }
+    }
+
     // Browser har page par favicon maangta hai — 204 se chup karao
     if (url === "/favicon.ico" || url === "/apple-touch-icon.png") {
       res.writeHead(204, { "Cache-Control": "public, max-age=604800" });
