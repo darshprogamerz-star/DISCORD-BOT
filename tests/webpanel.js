@@ -117,6 +117,13 @@ const del = async (p) => {
   });
   t("foreign Referer panel mutation → 403", foreignReferer.status === 403, foreignReferer.status);
 
+  const webOnlyBroadcast = await rawFetch(B + "/panel/api/broadcast", {
+    method: "POST",
+    headers: { authorization: panelAuth, "content-type": "application/json", origin: B },
+    body: JSON.stringify({ message: "test notice", onlyWeb: true }),
+  });
+  t("unsupported web-only broadcast clearly rejected", webOnlyBroadcast.status === 400, webOnlyBroadcast.status);
+
   const pageRes = await fetch(B + "/panel");
   const html = await pageRes.text();
 
