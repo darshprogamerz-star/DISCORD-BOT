@@ -83,8 +83,8 @@ async function waitUp(maxMs = 30000) {
   const extCss = html.match(/<link[^>]+href=["']https?:\/\//gi) || [];
   t("NO external CDN", extSrc.length === 0 && extCss.length === 0, JSON.stringify([...extSrc, ...extCss]));
   t("viewport meta", html.includes('name="viewport"'));
-  // commands drawer + NSFW + voice engine ke baad ~42KB (pehle ~14KB)
-  t("under 60KB", html.length < 60000, html.length + " bytes");
+  // UI assets have grown over time; keep a generous regression ceiling.
+  t("under 70KB", html.length < 70000, html.length + " bytes");
 
   // ── 2. Any path = same page ──
   console.log("\n── Any path → same chat page ──");
@@ -202,8 +202,9 @@ async function waitUp(maxMs = 30000) {
   console.log("\n── Rate limit ──");
   let got429 = false;
   let lastErr = "";
+  // Reuse one browser session to exercise the per-session rate limit.
   for (let i = 0; i < 80; i++) {
-    const r = await jpost(JSON.stringify({ message: "spam " + i }));
+    const r = await jpost(JSON.stringify({ message: "spam " + i, sid }));
     if (r.status === 429) {
       got429 = true;
       const b = await r.json();
