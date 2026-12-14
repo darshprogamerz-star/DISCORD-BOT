@@ -309,6 +309,8 @@ const del = async (p) => {
   const dump = await ex.json();
   t("dump mein users", !!dump.users);
   t("dump mein global", !!dump.global);
+  t("dump mein channels", !!dump.channels);
+  t("dump schema version", dump.schemaVersion === 1);
   t("dump exportedAt", !!dump.exportedAt);
 
   const cc = await post("/panel/api/clearcache");
