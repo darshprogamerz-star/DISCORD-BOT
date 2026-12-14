@@ -808,33 +808,13 @@ async function webChat(req, res, body) {
   const realMode = sess?.real === true;
 
   // system prompt — Discord wala hi (+ real layer agar ON)
-  const companionStyles = {
-    caring: "Use a warm, attentive and encouraging conversational tone.",
-    playful: "Use light, friendly humour and gentle teasing without insults or pressure.",
-    romantic: "Use sweet, affectionate and non-explicit romantic wording; keep it respectful.",
-    calm: "Use a calm, reassuring and unhurried conversational tone.",
-    confident: "Use an upbeat, self-assured and positive conversational tone.",
-  };
-  const companionMoods = {
-    happy: "The selected avatar mood is happy; keep the tone bright.",
-    shy: "The selected avatar mood is shy; use gentle, bashful phrasing.",
-    sleepy: "The selected avatar mood is sleepy; keep replies soft and relaxed.",
-    playful: "The selected avatar mood is playful; keep replies lively and light.",
-    thoughtful: "The selected avatar mood is thoughtful; be reflective and attentive.",
-  };
-  const requestedStyle = String(body?.companionStyle || "caring");
-  const requestedMood = String(body?.companionMood || "happy");
-  const companionStyle = Object.prototype.hasOwnProperty.call(companionStyles, requestedStyle) ? requestedStyle : "caring";
-  const companionMood = Object.prototype.hasOwnProperty.call(companionMoods, requestedMood) ? requestedMood : "happy";
   const sys = P.buildSystemPrompt({
     isNsfw: nsfwMode,
     user,
     facts: user?.facts || [],
     extra: nsfwMode ? WEB_NSFW_ON : WEB_SFW_ONLY,
     realMode,
-  }) + "\n\nWEBSITE COMPANION PRESENTATION (tone only; do not change channel permissions):\n" +
-    companionStyles[companionStyle] + " " + companionMoods[companionMood] +
-    " Respect the user's boundaries; never guilt, threaten, or pressure them. This setting changes tone only.";
+  });
 
   const messages = [
     { role: "system", content: sys },
